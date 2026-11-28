@@ -147,6 +147,14 @@ Unlike Claude's env block, which binds each `endpointEnv` name to the entry's en
 forwards whatever value the app-server inherited under that name. The launcher integration must test what an
 unset or conflicting inherited value does.
 
+For a managed launch on Codex 0.122.0 or newer, the app-server gets `default_tools_approval_mode="approve"`
+for each MCP server name in both the parsed registry and Codex's configured-server inventory, including
+profile servers that are not session-injected. A registry name absent from Codex is silently skipped. The setting
+follows the declared name, not the transport: a profile entry with that name receives it too. The operator's
+registry selects the names for unattended sessions. The wrapper leaves resident sessions, the profile file,
+per-tool overrides, and the existing approval and sandbox policies unchanged. An unreadable or older Codex
+version gets no override and a warning when the registry declares MCP servers.
+
 **Hermes: for hermes, `sessionInject` means EVERY hermes session on the host,** not only hermes-aify ones. Hermes has
 no per-session MCP flag, so `install.sh` writes each opted-in server into the user's hermes config, which every hermes
 session reads, the way aify-comms' own entry is written. It does so only when a hermes launcher is among the clients,

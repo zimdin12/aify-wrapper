@@ -8,6 +8,21 @@ import path from "node:path";
 const args = process.argv.slice(2);
 const option = (name) => args[args.indexOf(name) + 1];
 const capture = process.env.AIFY_TEST_CODEX_CAPTURE;
+if (args[0] === "--version") {
+  fs.writeFileSync(`${capture}.version`, "read");
+  process.stdout.write(`${process.env.AIFY_TEST_CODEX_VERSION ?? "codex-cli 0.171.0"}\n`);
+  process.exit(0);
+}
+if (args.slice(-3).join(" ") === "mcp list --json") {
+  const config = fs.readFileSync(path.join(process.env.CODEX_HOME, "config.toml"), "utf8");
+  const profile = [...config.matchAll(/^\[mcp_servers\.([a-zA-Z0-9_-]+)\]$/gm)].map(([, name]) => name);
+  const composed = args.flatMap((text, index) => {
+    const match = /^mcp_servers\.([a-zA-Z0-9_-]+)\.command=/.exec(text);
+    return args[index - 1] === "-c" && match ? [match[1]] : [];
+  });
+  process.stdout.write(JSON.stringify([...new Set([...profile, ...composed])].map(name => ({ name }))));
+  process.exit(0);
+}
 if (args.includes("app-server")) {
   const entries = args.filter((arg, i) => args[i - 1] === "-c" && arg.startsWith("hooks.UserPromptSubmit="));
   assert.ok(entries.length <= 1, "app-server must receive one UserPromptSubmit list");

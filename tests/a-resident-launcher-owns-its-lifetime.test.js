@@ -148,7 +148,7 @@ function wrapper(client, { bridge, wrapperDir }) {
     region("AIFY_RUNTIME_RUNNING=0\n_aify_runtime_exited()", "# The lease is claimed by the run");
     region('if [ "$CLAUDE_AIFY_SHARED" = true ]; then', null);
   } else if (client === "codex") {
-    region('fi\n\nif [ "$CODEX_AIFY_SHARED" != true ]; then\n', 'if ! wait_for_port "$PORT" "$APP_SERVER_PID"; then');
+    region('_codex_app_command=codex\n', 'if ! wait_for_port "$PORT" "$APP_SERVER_PID"; then');
     region('\nrun_codex_foreground --remote', null);
   } else {
     region('if [ -n "$HERMES_AIFY_AGENT_ID" ] &&', "  # Per-agent TUI active-session file:");
@@ -177,7 +177,11 @@ snapshot() {
   done
 }
 node() {
-  case "$1" in */aify-resident-record.mjs) ;; *) echo 'unexpected node call' >&2; return 99;; esac
+  case "$1" in
+    */aify-codex-managed-approval.mjs) printf '%s' "$3" > "$PROBE/approval.path"; return 0;;
+    */aify-resident-record.mjs) ;;
+    *) echo 'unexpected node call' >&2; return 99;;
+  esac
   printf '%s\\0' "$@" >> "$PROBE/writer.args"
   printf 'fixture-owned\\n' > "$HOME/.aify/residents/$3.${OWN}.json"
   printf 'sibling bytes\\n' > "$HOME/.aify/residents/$3.${HOST}.json"
@@ -187,11 +191,11 @@ sh() {
   case "$1" in */aify-runtime-exited.sh) snapshot report;; *) echo 'unexpected sh call' >&2; return 99;; esac
 }
 claude() { snapshot runtime; return 7; }
-codex() {
-  case " $* " in *' app-server '*) snapshot app; return 0;; esac
-  wait "$APP_SERVER_PID"
-  snapshot runtime
-  return 7
+export -f snapshot
+# Simulate path resolution failing after the shell classified the owned command as a file.
+type() {
+  if [ "\${PROBE##*/}" = unresolved ] && [ "$*" = '-P codex' ]; then return 1; fi
+  builtin type "$@"
 }
 setsid() { "$@"; }
 hermes() { snapshot runtime; return 7; }
@@ -212,6 +216,13 @@ function fixture(home) {
   fs.mkdirSync(bin, { recursive: true });
   for (const name of ["aify-lease.sh", "aify-lifetime.sh", "aify-inherited-session.sh", "aify-resident-record.mjs", "aify-launcher-common.sh"])
     fs.copyFileSync(path.join(root, "bin", name), path.join(bin, name));
+  fs.writeFileSync(path.join(bin, "codex"), `#!/bin/bash
+case " $* " in
+  *' app-server '*) printf '%s' "$0" > "$PROBE/app.path"; snapshot app; exit 0;;
+  *' --remote '*) snapshot runtime; exit 7;;
+  *) printf 'unexpected fixture Codex call\n' >&2; exit 99;;
+esac
+`, { mode: 0o755 });
   return { bridge: bridge.replaceAll("\\", "/"), wrapperDir: wrapperDir.replaceAll("\\", "/"), bin };
 }
 const nul = (file) => fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\0").filter(Boolean) : [];
@@ -230,6 +241,14 @@ function checkRow(home, row, client, expected, agent, minted) {
   if (client === "codex") {
     const app = environment(path.join(probe, "app.env"));
     for (const key of keys) assert.equal(app[key], expected[key], `${row} before app-server spawn ${key}`);
+    const fixtureCodex = shellPath(path.join(home, "wrapper", "bin", "codex"));
+    assert.equal(fs.readFileSync(path.join(probe, "app.path"), "utf8"), fixtureCodex, "the app-server ran the owned executable");
+    const approvalPath = path.join(probe, "approval.path");
+    if (row === "matched" || row === "mismatched") {
+      assert.equal(fs.readFileSync(approvalPath, "utf8"), fixtureCodex, "the approval probe received the same executable");
+    } else {
+      assert.equal(fs.existsSync(approvalPath), false, `${row} must not probe approval`);
+    }
   }
   const argsFile = path.join(probe, "writer.args");
   const args = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, "utf8").split("\0").slice(0, -1) : [];
@@ -254,22 +273,23 @@ function checkRow(home, row, client, expected, agent, minted) {
   }
 }
 for (const client of ["claude", "codex", "hermes"]) {
-  test(`${client}: real parsing, lifetime callers and natural teardown preserve all four ownership rows`, async () => {
+  test(`${client}: real parsing, lifetime callers and natural teardown preserve ownership`, async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "aify-lifetime-fake-"));
     try {
       const dirs = fixture(home), { bin } = dirs;
       // Fake lease effects and PID lookup, never lifetime decisions or teardown triggers.
-      fs.appendFileSync(path.join(bin, "aify-lease.sh"), `\naify_lease_claim() { :; }\naify_lease_attach() { :; }\naify_lease_release() { :; }\naify_lease_pid() { printf '%s' "$1" > "$PROBE/pid.input"; printf 43210; }\n`);
+      fs.appendFileSync(path.join(bin, "aify-lease.sh"), `\naify_lease_claim() { :; }\naify_lease_attach() { if [ "$2" = app-server ]; then wait "$1"; fi; }\naify_lease_release() { :; }\naify_lease_pid() { printf '%s' "$1" > "$PROBE/pid.input"; printf 43210; }\n`);
       const rows = [
         ["resident", ["--aify-agent", "new-resident", "--resident"], inherited, { AIFY_LIFETIME: OWN, AIFY_ENV_INSTANCE: "residents" }, "new-resident", true],
         ["matched", ["--aify-agent", "host-worker", "--managed"], inherited, inherited, "host-worker", false],
         ["mismatched", ["--aify-agent", "different-worker", "--managed"], inherited, {}, "different-worker", false],
         ["anonymous", ["--resident"], Object.fromEntries(keys.map((key) => [key, inherited[key]])), {}, "", false],
       ];
+      if (client === "codex") rows.push(["unresolved", ["--aify-agent", "host-worker", "--managed"], inherited, inherited, "host-worker", false]);
       const sliced = wrapper(client, dirs);
       fs.writeFileSync(path.join(home, "slice.sh"), sliced);
       fs.writeFileSync(path.join(home, "probes.sh"), probes);
-      let batch = "set -u\njobs=()\n";
+      let batch = `set -u\nexport PATH=${quote(shellPath(bin))}:"$PATH"\njobs=()\n`;
       for (const [row, args, env] of rows) {
         const probe = path.join(home, row); fs.mkdirSync(path.join(probe, ".aify/residents"), { recursive: true });
         batch += `(\n(\nset -e\nexport HOME=${quote(shellPath(probe))} USERPROFILE=${quote(shellPath(probe))} PROBE=${quote(shellPath(probe))} AIFY_HERDR_PANE_ID=w1:p3\n`;

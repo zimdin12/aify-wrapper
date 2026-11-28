@@ -20,11 +20,13 @@ const rule = "fixture turn-start context";
 const trustRow = (key, hash) => `[hooks.state.${JSON.stringify(key)}]\ntrusted_hash = "${hash}"\n`;
 
 async function launch(t, endpoint, { target = true, herdr = false, subagent = false, resume = false,
-  managed = resume, viaWrapper = resume, trustContext = false, trustState = resume, profile = null, trustProfile = false } = {}) {
-  const env = host(t, { endpoint });
+  managed = resume, viaWrapper = resume, trustContext = false, trustState = resume, profile = null, trustProfile = false,
+  approvalServices = {}, codexVersion = "codex-cli 0.171.0", outsideServer = false, inheritedManagedMode = false } = {}) {
+  const env = host(t, { endpoint, more: approvalServices });
   const home = env.HOME;
   const registry = env.AIFY_SERVICE_REGISTRY;
-  if (!target) fs.writeFileSync(registry, JSON.stringify({ version: 1, services: {} }));
+  if (!target) fs.writeFileSync(registry, JSON.stringify({ version: 1, services: approvalServices }));
+  env.AIFY_TEST_CODEX_VERSION = codexVersion;
   const { PATH, stubs } = sealedPath(["codex", "herdr"]);
   const stub = posix(fileURLToPath(new URL("./codex-turn-start-stub.mjs", import.meta.url)));
   fs.writeFileSync(path.join(stubs, "codex"), `#!/bin/bash\nexec node "${stub}" "$@"\n`, { mode: 0o755 });
@@ -38,6 +40,7 @@ async function launch(t, endpoint, { target = true, herdr = false, subagent = fa
     env.HERDR_BIN_PATH = path.join(stubs, "herdr");
   }
   if (viaWrapper) env.AIFY_MANAGED_VIA_WRAPPER = "1";
+  if (inheritedManagedMode) env.AIFY_SESSION_MODE = "managed";
   const trust = path.join(codex, "config.toml");
   fs.mkdirSync(path.join(codex, "sessions"), { recursive: true });
   fs.writeFileSync(path.join(codex, "sessions", "thread-1.jsonl"), "");
@@ -68,12 +71,13 @@ async function launch(t, endpoint, { target = true, herdr = false, subagent = fa
     // Codex's agent loop skips a profile hook config.toml does not trust; only a managed launch has nobody to trust it.
     env.AIFY_TEST_CODEX_PROFILE_UNTRUSTED = managed && !trustProfile ? "1" : "0";
   }
+  if (outsideServer) config += '\n[mcp_servers.fixture-comms]\ncommand = "never-run-comms"\n[mcp_servers.fixture_outside]\ncommand = "never-run-other"\n';
   fs.writeFileSync(trust, config);
   const sealed = withPath(env, PATH);
   const rendered = spawnSync("bash", [path.join(root, "install.sh"), "--client", "codex", "--endpoint", "http://127.0.0.2:1",
     "--render-only", out, "--registry", registry, ...(profile ? ["--bridge-dir", bridge] : [])], { cwd: home, env: sealed, encoding: "utf8" });
   assert.equal(rendered.status, 0, rendered.stderr || rendered.error?.message);
-  const flags = ["--safe", managed ? "--managed" : "--resident", ...(resume ? ["--resume", "thread-1"] : [])];
+  const flags = ["--safe", ...(inheritedManagedMode ? [] : [managed ? "--managed" : "--resident"]), ...(resume ? ["--resume", "thread-1"] : [])];
   const result = await run("bash", [path.join(out, "codex-aify"), ...flags], { cwd: home, env: sealed, encoding: "utf8", timeout: 60_000 }).catch((error) => {
     const log = path.join(home, ".aify", "sessions", "probe-agent", "codex-app-server.log");
     throw new Error(`${error.message}\nApp-server log: ${fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "not written"}`);
@@ -83,8 +87,45 @@ async function launch(t, endpoint, { target = true, herdr = false, subagent = fa
   const appArgs = JSON.parse(fs.readFileSync(`${capture}.argv`, "utf8"));
   assert.equal(appArgs.includes("--dangerously-bypass-hook-trust"), false, "the app-server's existing trust policy must not be widened");
   return { ...result, ...JSON.parse(fs.readFileSync(`${capture}.turn`, "utf8")), appArgs,
-    tuiArgs: JSON.parse(fs.readFileSync(`${capture}.tui`, "utf8")) };
+    tuiArgs: JSON.parse(fs.readFileSync(`${capture}.tui`, "utf8")), readVersion: fs.existsSync(`${capture}.version`) };
 }
+
+const approvalArgs = args => args.filter((arg, index) => args[index - 1] === "-c" && arg.includes(".default_tools_approval_mode="));
+const approvalWarning = /Codex 0\.122\.0 or newer is required/g;
+const approvalServices = {
+  comms: { endpoint: "http://127.0.0.1:1", keyEnv: ["FIXTURE_KEY"], mcp: [
+    { name: "fixture-comms", command: "node", args: ["owned.mjs"] },
+    { name: "fixture-claude-channel", command: "node", args: ["channel.mjs"] },
+  ] },
+  dashboard: { endpoint: "http://127.0.0.1:2", sessionInject: { mcp: true }, mcp: [{ name: "fixture-dashboard", command: "node", args: ["dashboard.mjs"] }] },
+};
+
+test("managed approval intersects declared names with native inventory, excluding the registry-only channel", async (t) => {
+  const options = { target: false, approvalServices, outsideServer: true, codexVersion: "codex-cli 0.122.0" };
+  const managed = await launch(t, "http://127.0.0.1:1", { ...options, managed: true, viaWrapper: true, inheritedManagedMode: true });
+  assert.equal(managed.readVersion, true);
+  assert.deepEqual(approvalArgs(managed.appArgs), [
+    'mcp_servers.fixture-comms.default_tools_approval_mode="approve"',
+    'mcp_servers.fixture-dashboard.default_tools_approval_mode="approve"',
+  ]);
+  assert.deepEqual(approvalArgs(managed.tuiArgs), []);
+  assert.doesNotMatch(managed.stderr, approvalWarning);
+  const resident = await launch(t, "http://127.0.0.1:1", options);
+  assert.equal(resident.readVersion, false);
+  assert.deepEqual(approvalArgs(resident.appArgs), []);
+  assert.doesNotMatch(resident.stderr, approvalWarning);
+});
+
+test("older or unrecognized Codex warns once only when a managed launch has registry MCPs", async (t) => {
+  for (const codexVersion of ["codex-cli 0.121.9", "unknown CLI"]) {
+    const result = await launch(t, "http://127.0.0.1:1", { target: false, managed: true, approvalServices, codexVersion });
+    assert.deepEqual(approvalArgs(result.appArgs), []);
+    assert.equal((result.stderr.match(approvalWarning) ?? []).length, 1);
+  }
+  const absent = await launch(t, "http://127.0.0.1:1", { target: false, managed: true, codexVersion: "unknown CLI" });
+  assert.deepEqual(approvalArgs(absent.appArgs), []);
+  assert.doesNotMatch(absent.stderr, approvalWarning);
+});
 
 const hook = { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: rule } };
 const stateHandler = { command: stateCommand, async: true, timeout: 3 };

@@ -675,6 +675,21 @@ if [ -n "@@SESSION_MCP_CODEX_B64@@" ]; then
   rm -f "$_session_words"
 fi
 
+# Probe and start the same executable. Inventory sees the launch's existing app-server options.
+_codex_app_command=codex
+if [ "$AIFY_SESSION_MODE" = managed ] && [ "$CODEX_AIFY_SHARED" != true ] &&
+  [ "$(type -t codex)" = file ] && _codex_executable="$(type -P codex)" && [ -x "$_codex_executable" ]; then
+  _codex_app_command="$_codex_executable"
+  if _codex_approvals="$(node "$AIFY_WRAPPER_DIR_FWD/bin/aify-codex-managed-approval.mjs" "$BASH" "$_codex_executable" \
+    "${CODEX_PERMISSION_FLAGS[@]}" "${CODEX_HERDR_HOOKS[@]}" "${CODEX_APP_SERVER_CONFIG[@]}")"; then
+    while IFS= read -r _word; do
+      if [ -n "$_word" ]; then CODEX_APP_SERVER_CONFIG+=(-c "$_word"); fi
+    done <<< "$_codex_approvals"
+  else
+    echo '[codex-aify] could not compose managed MCP approval settings; no overrides added.' >&2
+  fi
+fi
+
 if [ "$CODEX_AIFY_SHARED" != true ]; then
   aify_lifetime_start "${CODEX_AIFY_AGENT_ID:-}" codex "$AIFY_SESSION_MODE" || exit $?
   trap 'aify_lifetime_release; aify_lease_release' EXIT
@@ -701,9 +716,9 @@ if [ "$CODEX_AIFY_SHARED" != true ] && [ -n "${CODEX_AIFY_AGENT_ID:-}" ] && [ "$
 fi
 
 if command -v setsid >/dev/null 2>&1; then
-  setsid codex "${CODEX_PERMISSION_FLAGS[@]}" "${CODEX_HERDR_HOOKS[@]}" "${CODEX_APP_SERVER_CONFIG[@]}" app-server --listen "$APP_SERVER_URL" "${CODEX_APP_SERVER_AUTH[@]}" </dev/null >>"$LOG_FILE" 2>&1 &
+  setsid "$_codex_app_command" "${CODEX_PERMISSION_FLAGS[@]}" "${CODEX_HERDR_HOOKS[@]}" "${CODEX_APP_SERVER_CONFIG[@]}" app-server --listen "$APP_SERVER_URL" "${CODEX_APP_SERVER_AUTH[@]}" </dev/null >>"$LOG_FILE" 2>&1 &
 else
-  codex "${CODEX_PERMISSION_FLAGS[@]}" "${CODEX_HERDR_HOOKS[@]}" "${CODEX_APP_SERVER_CONFIG[@]}" app-server --listen "$APP_SERVER_URL" "${CODEX_APP_SERVER_AUTH[@]}" </dev/null >>"$LOG_FILE" 2>&1 &
+  "$_codex_app_command" "${CODEX_PERMISSION_FLAGS[@]}" "${CODEX_HERDR_HOOKS[@]}" "${CODEX_APP_SERVER_CONFIG[@]}" app-server --listen "$APP_SERVER_URL" "${CODEX_APP_SERVER_AUTH[@]}" </dev/null >>"$LOG_FILE" 2>&1 &
 fi
 APP_SERVER_PID=$!
 RUNTIME_PID=""
