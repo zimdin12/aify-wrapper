@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { CODEX_STATE_EVENTS, codexHookHash, codexHookTrustKey, codexProfileHookTrusted, codexStateCommand } from "../lib/codex-herdr-hooks.mjs";
+import { codexProfileTurnStartGroup, codexProfileTurnStartMatches } from "../lib/codex-profile-turn-start.mjs";
 import { sealedPath, withPath } from "./sealed-path.mjs";
 import { KEY, answer, host, service } from "./turn-start-host.mjs";
 
@@ -54,9 +55,10 @@ async function launch(t, endpoint, { target = true, herdr = false, subagent = fa
     const installed = path.join(bridge, "node_modules", "aify-wrapper");
     if (profile === "installed") {
       fs.mkdirSync(path.dirname(installed), { recursive: true });
-      fs.symlinkSync(root, installed, "dir");
+      fs.symlinkSync(root, installed, process.platform === "win32" ? "junction" : "dir");
     }
-    const cmd = 'if [ -n "${AIFY_AGENT_ID:-}" ]; then node "' + posix(path.join(installed, "bin", "aify-turn-start.mjs")) + '"; fi';
+    const gitBashRunner = posix(path.join(installed, "bin", "aify-turn-start.mjs")).replace(/^([A-Za-z]):\//, (_, drive) => `/${drive.toLowerCase()}/`);
+    const cmd = 'if [ -n "${AIFY_AGENT_ID:-}" ]; then node "' + gitBashRunner + '"; fi';
     const group = { hooks: [{ type: "command", command: cmd, timeout: 5 }] };
     const unrelated = { hooks: [{ type: "command", command: "true", timeout: 2 }] };
     hooksJson = JSON.stringify({ hooks: { UserPromptSubmit: profile === "unrelated" ? [unrelated] : [unrelated, group] } });
@@ -98,7 +100,7 @@ test("the rendered app-server gets turn-start context beside the existing Herdr 
   assert.equal(receiver.seen[0].body.sessionKey, "thread-1");
 });
 
-test("an upgraded Comms profile supplies context once, without shifting the Herdr hook", { skip: process.platform === "win32" }, async (t) => {
+test("an upgraded Comms profile supplies context once, without shifting the Herdr hook", async (t) => {
   const receiver = await service(t, answer(rule));
   const result = await launch(t, receiver.endpoint, { herdr: true, profile: "installed" });
   assert.equal(receiver.seen.length, 1, "the installed profile and the wrapper must not both submit turn-start");
@@ -106,7 +108,7 @@ test("an upgraded Comms profile supplies context once, without shifting the Herd
   assert.deepEqual(result.input, ["fixture prompt", rule]);
 });
 
-test("an unrelated profile hook or a missing Comms runner does not displace turn-start", { skip: process.platform === "win32" }, async (t) => {
+test("an unrelated profile hook or a missing Comms runner does not displace turn-start", async (t) => {
   const receiver = await service(t, answer(rule));
   for (const profile of ["unrelated", "missing-runner"]) {
     const result = await launch(t, receiver.endpoint, { profile });
@@ -116,7 +118,7 @@ test("an unrelated profile hook or a missing Comms runner does not displace turn
   assert.equal(receiver.seen.length, 2);
 });
 
-test("a managed resume leaves context to the profile hook only once Codex trusts it", { skip: process.platform === "win32" }, async (t) => {
+test("a managed resume leaves context to the profile hook only once Codex trusts it", async (t) => {
   const receiver = await service(t, answer(rule));
   const resume = { resume: true, herdr: true, profile: "installed" };
   const neither = await launch(t, receiver.endpoint, resume);
@@ -134,6 +136,32 @@ test("a managed resume leaves context to the profile hook only once Codex trusts
   assert.equal(receiver.seen.length, 2);
 });
 
+test("the profile contract recognizes only its exact installed groups and retains their text and index", () => {
+  const gitBash = '/d/Aify bridge/node_modules/aify-wrapper/bin/aify-turn-start.mjs';
+  const mixed = 'D:/Aify bridge/node_modules/aify-wrapper/bin/aify-turn-start.mjs';
+  const posixRunner = '/opt/Aify bridge/node_modules/aify-wrapper/bin/aify-turn-start.mjs';
+  const group = (runner) => ({ hooks: [{ type: "command", command: 'if [ -n "${AIFY_AGENT_ID:-}" ]; then node "' + runner + '"; fi', timeout: 5 }] });
+  const profile = (...groups) => ({ hooks: { UserPromptSubmit: groups } });
+  for (const [bridge, windows, shellRunner, nativeRunner] of [
+    ["D:/Aify bridge", true, gitBash, mixed],
+    ["/d/Aify bridge", true, gitBash, 'd' + mixed.slice(1)],
+    ["/opt/Aify bridge", false, posixRunner, posixRunner],
+  ]) {
+    const options = { windows };
+    const expected = group(shellRunner);
+    assert.deepEqual(codexProfileTurnStartGroup(bridge, options), expected);
+    const wrong = [group(shellRunner.replace("Aify bridge", "Elsewhere")),
+      { hooks: [{ ...expected.hooks[0], timeout: 3 }] },
+      { hooks: [{ ...expected.hooks[0], async: false }] },
+      { hooks: [...expected.hooks, ...expected.hooks] },
+      { ...expected, matcher: "*" }];
+    assert.equal(codexProfileTurnStartMatches(profile(...wrong), bridge, options), null);
+    const match = codexProfileTurnStartMatches(profile(...wrong, expected), bridge, options);
+    assert.deepEqual(match, { runner: nativeRunner, matches: [{ index: wrong.length, hook: expected.hooks[0] }] });
+    assert.equal(codexProfileTurnStartGroup(`${bridge}/..`, options), null);
+  }
+});
+
 test("the profile hook's trust is read at the key and hash codex-cli 0.169.0 reported for it", () => {
   const hook = { command: 'if [ -n "${AIFY_AGENT_ID:-}" ]; then node "/opt/fake-bridge/node_modules/aify-wrapper/bin/aify-turn-start.mjs"; fi', timeout: 5 };
   const file = "/home/someone/.codex/hooks.json";
@@ -145,7 +173,7 @@ test("the profile hook's trust is read at the key and hash codex-cli 0.169.0 rep
 
 test("no target adds no command; a subagent with a configured hook makes no request", async (t) => {
   const receiver = await service(t, answer(rule));
-  const absent = await launch(t, receiver.endpoint, { target: false });
+  const absent = await launch(t, receiver.endpoint, { target: false, profile: "installed" });
   assert.deepEqual(absent.handlers, [], "no registry target means no turn-start command");
   assert.deepEqual(absent.input, ["fixture prompt"]);
   const child = await launch(t, receiver.endpoint, { subagent: true });
