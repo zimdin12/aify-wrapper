@@ -32,9 +32,13 @@ before(() => {
     ...COMMS_INPUTS.map(file => path.join(repo, file))];
   const hashes = () => inputs.map(file => ({ file, sha256: createHash("sha256").update(fs.readFileSync(file)).digest("hex") }));
   const beforeInputs = hashes();
-  console.log("COMMS_PRODUCER_INPUTS", JSON.stringify({ files: beforeInputs, home: workspace, temp: workspace, python: process.env.AIFY_COMMS_TEST_PYTHON || "PATH:python", userBase: env.PYTHONUSERBASE || "" }));
-  const result = spawnSync(process.env.AIFY_COMMS_TEST_PYTHON || "python", ["-B", path.join(ROOT, "tests/fixtures/managed-claude-launch.py"), repo, workspace, KNOWN], { env, cwd: workspace, encoding: "utf8", timeout: 60000 });
+  const python = process.env.AIFY_COMMS_TEST_PYTHON ?? "python";
+  console.log("COMMS_PRODUCER_INPUTS", JSON.stringify({ files: beforeInputs, home: workspace, temp: workspace, python, userBase: env.PYTHONUSERBASE || "" }));
+  const result = spawnSync(python, ["-B", path.join(ROOT, "tests/fixtures/managed-claude-launch.py"), repo, workspace, KNOWN], { env, cwd: workspace, encoding: "utf8", timeout: 60000 });
   assert.deepEqual(hashes(), beforeInputs, "named producer/fixture inputs changed during execution; this run is not qualified");
+  if (result.error) {
+    assert.fail(`NOT_RUN: could not run managed Claude producer with ${JSON.stringify(python)}: ${result.error.message}. Set AIFY_COMMS_TEST_PYTHON to the intended interpreter.`);
+  }
   assert.equal(result.status, 0, `actual private producer prerequisite/fixture failed, NOT_RUN (no handcrafted fallback): ${result.stderr}`);
   const receipt = JSON.parse(result.stdout);
   assert.equal(typeof receipt.interpreter, "string"); assert.equal(typeof receipt.fastapiVersion, "string");

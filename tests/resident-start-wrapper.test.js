@@ -184,7 +184,7 @@ for (const [index, value] of invalidMetadata.entries()) test(`native writer keep
 
 test('Claude hook settings wire startup only on SessionStart and retain prompt capture/turn-start', t => {
   const f = fixture(t), source = read('wrappers/claude-aify.sh.in');
-  const begin = source.indexOf('AIFY_HOOK_SETTINGS="$(mktemp'), end = source.indexOf('\n# THE TURN-START RUNNER', begin);
+  const begin = source.indexOf('_turn_hook="'), end = source.indexOf('\n# THE TURN-START RUNNER', begin);
   assert.ok(begin > 0 && end > begin, 'closed production settings region');
   const modelBegin = source.indexOf('# Model reporting is a separate job');
   const modelEnd = source.indexOf('if aify_herdr_hooks_report 2>/dev/null; then', modelBegin);
@@ -194,6 +194,7 @@ test('Claude hook settings wire startup only on SessionStart and retain prompt c
   fs.writeFileSync(path.join(bridge, 'agent-state-event.mjs'), `import ${JSON.stringify(new URL('./test-data/resident-start-fixture.mjs', import.meta.url).href)};\n`);
   const result = f.run(`AIFY_BRIDGE_DIR_FWD=${q(bridge)}
 AIFY_WRAPPER_DIR_FWD=${q(native(ROOT))}
+AIFY_OWN_SERVICE=fixture-service
 AIFY_HERDR_WORKING=''; AIFY_HERDR_EVENTS=''
 ${modelDefaults}
 ${source.slice(begin, end)}

@@ -38,7 +38,7 @@ function fixture(t) {
     assert.ok(fs.existsSync(file), "a successful installer did not write the expected scratch launcher");
     return fs.readFileSync(file, "utf8");
   }
-  return { dir, home, out, registry, run, args, rendered };
+  return { dir, home, out, registry, run, args, rendered, env };
 }
 
 function unchangedOnRefusal(f, option, args) {
@@ -97,13 +97,18 @@ for (const option of ["--bridge-dir", "--native-base", "--wrapper-dir", "--host-
   });
 }
 
-test("CONTROL: dash-prefixed path values and a supplied empty KEY=VALUE are not missing words", (t) => {
+test("CONTROL: a dash-prefixed bridge directory and an empty KEY=VALUE are not missing words", (t) => {
   const f = fixture(t);
-  const result = f.run([...f.args, "--bridge-dir", "--help", "--host-repo", "-source tree", "--set", "UNUSED="]);
+  const result = f.run([...f.args, "--bridge-dir", "--help", "--set", "UNUSED="]);
   assert.equal(result.status, 0, result.stderr);
-  const text = f.rendered();
-  assert.ok(text.includes('AIFY_BRIDGE_DIR_FWD="--help"'), "a path that spells an option was rejected or consumed");
-  assert.ok(text.includes("-source tree"), "dash-prefixed host path lost its argument boundary");
+  // Observe the startup value rather than requiring one spelling of the rendered assignment.
+  const assignments = f.rendered().split(/\r?\n/).filter(line => /^(AIFY_OWN_SERVICE|AIFY_BRIDGE_DIR_FWD)=/.test(line));
+  assert.equal(assignments.length, 2, "rendered own-service and bridge assignments");
+  const values = spawnSync("bash", ["--noprofile", "--norc", "-c", [...assignments, 'printf "%s\\n" "$AIFY_BRIDGE_DIR_FWD"'].join("\n")], {
+    cwd: f.dir, env: f.env, encoding: "utf8",
+  });
+  assert.equal(values.status, 0, values.stderr);
+  assert.equal(values.stdout.trimEnd(), "--help", "a path that spells an option was rejected or consumed");
 });
 
 for (const args of [

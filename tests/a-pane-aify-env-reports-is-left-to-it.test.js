@@ -38,6 +38,7 @@ const EXIT_REPORT = Object.fromEntries([
   "bin/aify-runtime-exited.sh", "bin/aify-herdr-state.sh",
   "bin/aify-herdr-pane.mjs", "lib/codex-herdr-hooks.mjs", "lib/herdr-binary.mjs", "lib/herdr-cli.mjs", "lib/herdr-pane.mjs",
   "lib/herdr-replay.mjs", "lib/herdr-restore.mjs",
+  "lib/codex-hook-cli.mjs", "lib/codex-profile-turn-start.mjs", "lib/turn-start.mjs",
 ].map((file) => [`wrapper/${file}`, fs.readFileSync(path.join(ROOT, file), "utf8")]));
 
 /** What the runtime was started with that turns its Herdr hooks on, by client. */
@@ -55,7 +56,9 @@ for (const client of ["claude", "codex", "hermes"]) {
     // report included, so the stub herdr and the wait below can see a report when one is made.
     const before = aPane();
     try {
-      const kept = launch(client, [], { env: before.env, files: EXIT_REPORT });
+      // The stub has no TTY. Select resident explicitly so Codex's managed trust gate cannot mask the pane gate.
+      const args = client === "codex" ? ["--resident"] : [];
+      const kept = launch(client, args, { env: before.env, files: EXIT_REPORT });
       assert.equal(kept.run.status, 0, `${kept.run.stdout}\n${kept.run.stderr}`);
       // `${0##*/}`: the stub starts the launcher by a Windows path there, which has no `/` to cut at.
       assert.match(kept.started.AIFY_HERDR_AGENT ?? "", new RegExp(`(^|[\\\\/])${client}-aify$`));
@@ -70,7 +73,7 @@ for (const client of ["claude", "codex", "hermes"]) {
       try {
         // With an agent name inherited, as a launch nested in a managed agent's pane has its parent's.
         const inherited = { AIFY_HERDR_PANE_REPORTER: "herdr:aify", AIFY_HERDR_AGENT: "parent-aify" };
-        const left = launch(client, [], { env: { ...held.env, ...inherited }, files: EXIT_REPORT });
+        const left = launch(client, args, { env: { ...held.env, ...inherited }, files: EXIT_REPORT });
         assert.equal(left.run.status, 0, `${left.run.stdout}\n${left.run.stderr}`);
         assert.equal(left.started.AIFY_HERDR_AGENT, undefined, "the agent was left a name to report under to a pane aify-env speaks for");
         assert.equal(hooksGiven(client, left), false, "the runtime was given Herdr hooks for a pane aify-env speaks for");
