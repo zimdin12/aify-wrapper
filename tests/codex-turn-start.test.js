@@ -100,11 +100,17 @@ test("the rendered app-server gets turn-start context beside the existing Herdr 
   assert.equal(receiver.seen[0].body.sessionKey, "thread-1");
 });
 
-test("an upgraded Comms profile supplies context once, without shifting the Herdr hook", async (t) => {
+const windows = process.platform === "win32";
+const launchHandler = { command: `node "${runner}"`, async: false, timeout: 3 };
+
+test(windows
+  ? "Windows keeps the launch hook: Codex uses the thread shell and PowerShell rejects the sh profile hook"
+  : "an upgraded Comms profile supplies context once, without shifting the Herdr hook", async (t) => {
   const receiver = await service(t, answer(rule));
   const result = await launch(t, receiver.endpoint, { herdr: true, profile: "installed" });
-  assert.equal(receiver.seen.length, 1, "the installed profile and the wrapper must not both submit turn-start");
-  assert.deepEqual(result.handlers, [stateHandler], "the wrapper still supplies its async state hook");
+  assert.deepEqual(result.handlers, windows ? [stateHandler, launchHandler] : [stateHandler], "Herdr stays first and Windows retains the Node hook");
+  assert.equal(receiver.seen.length, 1, "one turn-start request per prompt");
+  assert.ok(windows ? result.profileFailures > 0 : result.profileFailures === 0, "fixture must observe the profile shell disagreement on Windows only");
   assert.deepEqual(result.input, ["fixture prompt", rule]);
 });
 
@@ -130,10 +136,16 @@ test("a managed resume leaves context to the profile hook only once Codex trusts
     "Codex skips the untrusted profile hook, so the trusted launch hook must still carry the context");
   assert.equal(receiver.seen.length, 1);
   const theirs = await launch(t, receiver.endpoint, { ...resume, trustContext: true, trustProfile: true });
-  assert.deepEqual(theirs.handlers, [stateHandler], "a trusted profile hook carries the context alone");
+  assert.deepEqual(theirs.handlers, windows ? [stateHandler, launchHandler] : [stateHandler], "trust does not make a sh profile portable to Windows");
   assert.doesNotMatch(theirs.stderr, /turn-start context withheld/);
   assert.deepEqual(theirs.input, ["fixture prompt", rule]);
   assert.equal(receiver.seen.length, 2);
+  if (windows) {
+    const profileOnly = await launch(t, receiver.endpoint, { ...resume, trustProfile: true });
+    assert.deepEqual(profileOnly.handlers, [stateHandler]);
+    assert.match(profileOnly.stderr, /turn-start context withheld/);
+    assert.equal(receiver.seen.length, 2, "do not grant trust to the launch hook as a side effect");
+  }
 });
 
 test("the profile contract recognizes only its exact installed groups and retains their text and index", () => {

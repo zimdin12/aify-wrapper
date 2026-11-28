@@ -30,13 +30,19 @@ if (args.includes("app-server")) {
       if (!message.endsWith("\n")) return;
       const input = JSON.parse(message);
       const added = [];
+      let profileFailures = 0;
       for (const context of [...profileHandlers, ...handlers].filter((handler) => !handler.async)) {
-        const run = spawnSync("bash", ["-c", context.command], { input: JSON.stringify(input), encoding: "utf8" });
-        if (profileHandlers.includes(context) && run.status !== 0) continue;
+        const fromProfile = profileHandlers.includes(context);
+        const powerShell = process.platform === "win32" && fromProfile;
+        const shell = powerShell ? path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : "bash";
+        const flags = powerShell ? ["-NoProfile", "-NonInteractive", "-Command"] : ["-c"];
+        const run = spawnSync(shell, [...flags, context.command], { input: JSON.stringify(input), encoding: "utf8" });
+        assert.ifError(run.error);
+        if (fromProfile && run.status !== 0) { profileFailures++; continue; }
         assert.equal(run.status, 0, run.stderr || run.error?.message);
         if (run.stdout) added.push(JSON.parse(run.stdout));
       }
-      socket.end(JSON.stringify({ handlers, added: added[0] ?? null,
+      socket.end(JSON.stringify({ handlers, profileFailures, added: added[0] ?? null,
         input: [input.prompt, ...added.map((item) => item.hookSpecificOutput.additionalContext)] }));
     });
   });
