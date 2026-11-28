@@ -41,7 +41,8 @@ native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else pri
 stage="$(mktemp -d "${TMPDIR:-/tmp}/aify-wrapper-linux-XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 mount="$(native "$stage")"
-wrapper_sha="$(git -C "$HERE" rev-parse HEAD)"
+wrapper_commit="$(git -C "$HERE" rev-parse HEAD)"
+wrapper_sha="$wrapper_commit"
 if $worktree; then
   wrapper_sha="$wrapper_sha + working tree"
   tar -C "$HERE" --exclude=.git --exclude=node_modules --exclude=./.check-output -cf "$stage/wrapper.tar" .
@@ -68,6 +69,16 @@ prepare_packed() {
   )
 }
 
+archive_wrapper_history() {
+  git -C "$HERE" bundle create "$stage/wrapper-history.bundle" HEAD \
+    || { not_run 'wrapper history could not be bundled'; return 2; }
+  local bundled
+  bundled="$(git bundle list-heads "$stage/wrapper-history.bundle" HEAD)" \
+    || { not_run 'wrapper history bundle could not be read'; return 2; }
+  [ "$bundled" = "$wrapper_commit HEAD" ] \
+    || { not_run 'wrapper history HEAD differs from the selected commit'; return 2; }
+}
+
 archive_peers() {
   local comms="${AIFY_COMMS_REPO:-$HERE/../aify-comms}" env_repo="${AIFY_ENV_REPO:-$HERE/../aify-env}" comms_sha env_sha
   comms_sha="$(git -C "$comms" rev-parse --verify -q HEAD)" || { not_run 'aify-comms checkout unavailable (set AIFY_COMMS_REPO)'; return 2; }
@@ -87,10 +98,22 @@ linux_leg() {
   if $packed_only; then docker_args+=(--network=none); fi
   MSYS_NO_PATHCONV=1 docker run "${docker_args[@]}" "$IMAGE" bash -c '
     set -e; mkdir -p /tmp/work/wrapper
-    tar -xf /in/wrapper.tar -C /tmp/work/wrapper
     cd /tmp/work/wrapper
+    packed_only=$1; wrapper_commit=$2; shift 2
+    if [ "$packed_only" != true ]; then
+      # Keep the archive as the test input, including when --worktree is selected. Add only the exact
+      # commit and its history so the history-backed tests do not resolve against the host checkout.
+      if ! git init -q || ! git fetch -q --no-tags /in/wrapper-history.bundle HEAD \
+        || [ "$(git rev-parse FETCH_HEAD)" != "$wrapper_commit" ] \
+        || ! git update-ref --no-deref HEAD "$wrapper_commit" || ! git read-tree HEAD; then
+        echo "NOT_RUN: exact wrapper history could not be restored" >&2
+        exit 2
+      fi
+      printf "wrapper history restored at %s\n" "$wrapper_commit"
+    fi
+    tar -xf /in/wrapper.tar
     export NPM_CONFIG_CACHE=/tmp/work/npm-cache
-    if [ "$1" = true ]; then
+    if [ "$packed_only" = true ]; then
       cp -R /in/npm-cache "$NPM_CONFIG_CACHE"
       npm test -- tests/packed-session-key.test.js
     else
@@ -101,15 +124,15 @@ linux_leg() {
         echo "NOT_RUN: required packed test is missing" >&2; exit 2
       fi
       node --version && npm ci --no-audit --no-fund >/dev/null
-      shift
       npm test -- "$@"
-    fi' test-linux "$packed_only" ${files[@]+"${files[@]}"}
+    fi' test-linux "$packed_only" "$wrapper_commit" ${files[@]+"${files[@]}"}
 }
 
 run() {
   printf '%s\n' "wrapper $wrapper_sha; image $IMAGE; started $(date -u +%FT%TZ)"
   local status=0
   command -v docker >/dev/null 2>&1 || { not_run 'docker unavailable' || status=$?; }
+  if [ "$status" -eq 0 ] && ! $packed_only; then archive_wrapper_history || status=$?; fi
   if [ "$status" -eq 0 ] && ! $packed_only; then archive_peers || status=$?; fi
   if [ "$status" -eq 0 ] && $qualify; then prepare_packed || status=$?; fi
   if [ "$status" -eq 0 ]; then
