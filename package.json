@@ -27,6 +27,6 @@
     "test": "node tests/run-in-a-temp-root.mjs"
   },
   "dependencies": {
-    "aify-env": "git+https://github.com/zimdin12/aify-env.git#5b441ad4d13dc51cd15150010df7b89525cc39e8"
+    "aify-env": "git+https://github.com/zimdin12/aify-env.git#3a0e2d858a81d462faaceac9c4cd0c95d450afd8"
   }
 }
