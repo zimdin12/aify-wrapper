@@ -15,7 +15,7 @@ function fixture(t){
  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const root=path.join(base,'layout','wrapper'),home=path.join(base,'original-home');
  fs.mkdirSync(path.join(root,'tests'),{recursive:true});fs.mkdirSync(path.join(root,'lib'));fs.mkdirSync(home);
- for(const file of ['tests/run-in-a-temp-root.mjs','tests/sibling-checkouts.mjs','lib/inherited-session.mjs']){
+ for(const file of ['tests/run-in-a-temp-root.mjs','tests/sibling-checkouts.mjs','tests/test-legs.mjs','lib/inherited-session.mjs']){
   if(fs.existsSync(path.join(ROOT,file)))fs.copyFileSync(path.join(ROOT,file),path.join(root,file));
  }
  fs.copyFileSync(path.join(ROOT,'package.json'),path.join(root,'package.json'));

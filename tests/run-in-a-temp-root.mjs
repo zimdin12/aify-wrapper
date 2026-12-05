@@ -24,6 +24,18 @@ import path from 'node:path';
 
 import { withoutAgentSession } from '../lib/inherited-session.mjs';
 import { SiblingCheckouts } from './sibling-checkouts.mjs';
+import { selectTestFiles, verifyTestLeg } from './test-legs.mjs';
+
+// A named leg adds prerequisites; it does not remove any file from the default suite.
+const defaultFiles = fs.readdirSync('tests').filter(f => f.endsWith('.test.js')).map(f => path.join('tests', f));
+let selection;
+try {
+  selection = selectTestFiles(process.argv.slice(2), defaultFiles);
+} catch (error) {
+  console.error(error.message);
+  process.exit(2);
+}
+const { leg, files } = selection;
 
 const PREFIX = 'aify-wrapper-testrun-';
 const PRUNE_AFTER_MS = 60 * 60 * 1000;
@@ -77,10 +89,13 @@ const sealed = { TMPDIR: root, TEMP: root, TMP: root };
 // herdr's visible bin are under LOCALAPPDATA, outside HOME.
 const home = path.join(root, 'home');
 fs.mkdirSync(home);
+let checkouts;
 try {
   const resolved = new SiblingCheckouts({ env, wrapperRoot: path.resolve(import.meta.dirname, '..'), home: os.homedir() }).resolve();
   env = resolved.env;
-  console.error('AIFY_TEST_CHECKOUTS', JSON.stringify(resolved.checkouts));
+  checkouts = resolved.checkouts;
+  console.error('AIFY_TEST_CHECKOUTS', JSON.stringify(checkouts));
+  if (leg) console.error('AIFY_TEST_LEG', leg, JSON.stringify(verifyTestLeg(leg, checkouts, env)));
 } catch (error) {
   console.error(error.message);
   fs.rmSync(root, { recursive: true, force: true });
@@ -98,20 +113,6 @@ const overrides = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CODEX_SESSIONS_DIR', 'AIF
 const dropped = new Set([...overrides, ...Object.keys(sealed)].map((name) => name.toUpperCase()));
 for (const name of Object.keys(env)) if (dropped.has(name.toUpperCase())) delete env[name];
 Object.assign(env, sealed);
-
-// `npm test -- <file>...` runs only those files, under the same temp root and the same stripped session: running
-// one file with a bare `node --test` inherits the terminal's agent session and its TEMP, which is what this
-// runner exists to prevent. A named file that does not exist is refused rather than quietly running nothing.
-const selected = process.argv.slice(2);
-for (const file of selected) {
-  if (!file.endsWith('.test.js') || !fs.existsSync(file)) {
-    console.error(`run-in-a-temp-root: ${file} is not a test file here`);
-    process.exit(2);
-  }
-}
-const files = selected.length
-  ? selected
-  : fs.readdirSync('tests').filter((f) => f.endsWith('.test.js')).map((f) => path.join('tests', f));
 
 // Resolve the npm cache before sealing HOME so the packed test can install the locked package offline.
 if (files.some((file) => path.basename(file) === 'packed-session-key.test.js')) {
@@ -134,12 +135,18 @@ const CONCURRENCY = 4;
 const child = spawn(process.execPath, ['--test', `--test-concurrency=${CONCURRENCY}`, ...files], { env, stdio: 'inherit' });
 
 child.on('exit', (code, signal) => {
+  let status = signal ? 1 : (code ?? 1);
+  try {
+    verifyTestLeg(leg, checkouts, env);
+  } catch (error) {
+    console.error(error.message);
+    status = 2;
+  }
   try {
     fs.rmSync(root, { recursive: true, force: true });
   } catch {
     // Leave it for the prune above on the next run rather than masking the suite's own result.
   }
-  // THE SUITE'S EXIT STATUS, not this wrapper's. A runner that swallowed a failure would turn a red
-  // suite green, which is worse than the leak it was written to fix.
-  process.exit(signal ? 1 : (code ?? 1));
+  // Never swallow the suite's failure or a lost named-leg prerequisite.
+  process.exit(status);
 });
