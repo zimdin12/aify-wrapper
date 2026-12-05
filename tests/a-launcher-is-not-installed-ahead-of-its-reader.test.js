@@ -38,7 +38,7 @@ test("a bridge that holds nothing of aify-wrapper: the launcher is written, find
 function wrapperWith(name, files) {
   const wrapper = tmp(name);
   fs.mkdirSync(path.join(wrapper, "bin"), { recursive: true });
-  for (const file of ["aify-input-boundary.sh", "aify-launcher-common.sh", ...files]) fs.writeFileSync(path.join(wrapper, "bin", file), "");
+  for (const file of ["aify-input-boundary.sh", "aify-launcher-common.sh", "aify-claude-channel.sh", ...files]) fs.writeFileSync(path.join(wrapper, "bin", file), "");
   return wrapper;
 }
 
@@ -69,8 +69,11 @@ test("a --wrapper-dir without a helper the launcher would skip without a word: r
   // And hermes' pending config step, without which a change an install recorded is never applied.
   for (const [client, files, missing] of [["claude", reader, "aify-herdr-launch.sh"], ["pi", [], "aify-herdr-launch.sh"],
     ["hermes", [...reader, "aify-herdr-launch.sh"], "aify-node-22.sh"],
-    ["hermes", [...reader, "aify-herdr-launch.sh", "aify-node-22.sh"], "aify-hermes-pending-config.mjs"]]) {
-    const { run, written } = install({ wrapper: wrapperWith(`wrapper-without-${missing}`, files), client });
+    ["hermes", [...reader, "aify-herdr-launch.sh", "aify-node-22.sh"], "aify-hermes-pending-config.mjs"],
+    ["claude", [...reader, "aify-herdr-launch.sh"], "aify-claude-channel.sh"]]) {
+    const wrapper = wrapperWith(`wrapper-without-${missing}`, files);
+    fs.rmSync(path.join(wrapper, "bin", missing), { force: true });
+    const { run, written } = install({ wrapper, client });
     assert.equal(run.status, 78, `${client}: ${run.stdout}\n${run.stderr}`);
     assert.match(run.stderr, new RegExp(`has no bin/${missing.replaceAll(".", "\\.")}, which the ${client} launcher sources`));
     assert.deepEqual(written, [], `${client}: written anyway`);

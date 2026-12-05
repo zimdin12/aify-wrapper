@@ -65,15 +65,18 @@ const PLUGIN_INSTALLED = {
 const READY = { ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer(), ...PLUGIN_INSTALLED };
 
 /** Launch, keeping a copy of the strict MCP config when there is one. */
-function run(files, { args = ["--safe", "do x"], env = {} } = {}) {
+function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false } = {}) {
   const keep = fs.mkdtempSync(path.join(os.tmpdir(), "aify-channel-route-"));
   const copy = path.join(keep, "mcp.json");
   const result = launch("claude", args, {
     files,
     // A known Program Files holding no ClaudeCode admin policy: an unknown one would decline the plugin route (CR5).
     env: { ...(process.env.ComSpec ? { ComSpec: process.env.ComSpec } : {}), ProgramFiles: path.join(keep, "no-program-files"), ...env },
-    edit: (text) => text.replace("  # Strict mode (AIFY_CLAUDE_STRICT_MCP=1): only the config above is visible",
-      `  cp "$AIFY_MCP_CONFIG" "${posix(copy)}"\n  # Strict mode (AIFY_CLAUDE_STRICT_MCP=1): only the config above is visible`),
+    edit: (text) => {
+      if (missingHelper) text = text.replace("/bin/aify-claude-channel.sh", "/missing/bin/aify-claude-channel.sh");
+      return text.replace("  # Strict mode (AIFY_CLAUDE_STRICT_MCP=1): only the config above is visible",
+        `  cp "$AIFY_MCP_CONFIG" "${posix(copy)}"\n  # Strict mode (AIFY_CLAUDE_STRICT_MCP=1): only the config above is visible`);
+    },
   });
   const config = fs.existsSync(copy) ? JSON.parse(fs.readFileSync(copy, "utf8")) : null;
   fs.rmSync(keep, { recursive: true, force: true });
@@ -82,6 +85,17 @@ function run(files, { args = ["--safe", "do x"], env = {} } = {}) {
 
 const DEV = ["--dangerously-load-development-channels", "server:aify-comms-channel"];
 const PLUGIN = ["--channels", "plugin:aify-channel@aify-local"];
+
+test("missing channel setup still permits --check but refuses to start Claude", () => {
+  const files = { ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer() };
+  const checked = run(files, { args: ["--safe", "--check"], missingHelper: true });
+  assert.equal(checked.run.status, 0, checked.run.stderr);
+  assert.match(checked.run.stdout, /nothing was started/i);
+  assert.deepEqual(checked.args, []);
+  const refused = run(files, { missingHelper: true });
+  assert.deepEqual({ status: refused.run.status, named: /channel helper .*aify-claude-channel\.sh/.test(refused.run.stderr), args: refused.args },
+    { status: 78, named: true, args: [] }, "a missing helper must not silently launch without its channel setup");
+});
 
 test("the development server configured, no plugin: the development channel, and the route exported", () => {
   const { run: r, args, started } = run({ ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer() });

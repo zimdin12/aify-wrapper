@@ -649,47 +649,14 @@ if [ "$CLAUDE_AUTO" = true ]; then
   CLAUDE_PERMISSION_FLAGS+=(--dangerously-skip-permissions)
 fi
 
-# THE CHANNEL'S ROUTE, decided by lib/channel-route-cli.mjs: the aify-channel plugin (no development-channels prompt),
-# today's development channel, or `none`, refused here with the repair rather than started deaf. Strict mode, a service
-# other than the plugin's, and any failure of the check keep the development channel. Exported on every route: each configured channel
-# server reads it to decide whether it claims messages (aify-comms mcp/stdio/channel-producer.mjs).
-if [ -z "$AIFY_OWN_SERVICE" ]; then
-  AIFY_CHANNEL_FLAGS=()
-  unset AIFY_CHANNEL_ROUTE AIFY_CHANNELS_ENABLED
-else
-  # Registration reads this flag so the service's _row_capabilities keeps resident-run
-  # for a session with channels. Without a channel, the launcher must not advertise it.
-  export AIFY_CHANNELS_ENABLED="1"
-  AIFY_CHANNEL_ROUTE=dev
-  AIFY_CHANNEL_REASON=""
-  if [ "${AIFY_CLAUDE_STRICT_MCP:-0}" != "1" ]; then
-    _aify_route_text="$(AIFY_CHANNEL_SERVICE="$AIFY_OWN_SERVICE" AIFY_BRIDGE_DIR="$AIFY_BRIDGE_DIR_FWD" AIFY_CHANNEL_SESSION_MCP="@@SESSION_MCP_B64@@" \
-      node "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" "${CLAUDE_ARGS[@]}" 2>/dev/null)" || _aify_route_text=dev
-    AIFY_CHANNEL_ROUTE="$(printf '%s\n' "$_aify_route_text" | sed -n 1p)"
-    AIFY_CHANNEL_REASON="$(printf '%s\n' "$_aify_route_text" | sed -n 2p)"
-  elif [ ! -r "$AIFY_BRIDGE_DIR_FWD/claude-channel.js" ]; then
-    # Strict mode writes its own channel server below. If the bridge has no channel, refuse this launch.
-    AIFY_CHANNEL_ROUTE=none
-    AIFY_CHANNEL_REASON="strict mode runs $AIFY_BRIDGE_DIR_FWD/claude-channel.js, which is missing"
-  fi
-  case "$AIFY_CHANNEL_ROUTE" in
-    plugin)
-      AIFY_CHANNEL_FLAGS=(--channels plugin:aify-channel@aify-local)
-      # The plugin's server has no env block of its own: it reads the endpoint from what Claude inherits.
-      export AIFY_SERVER_URL="$HARNESS_ENDPOINT" CLAUDE_MCP_SERVER_URL="$HARNESS_ENDPOINT"
-      ;;
-    none)
-      echo "[claude-aify] this session would start with no channel: $AIFY_CHANNEL_REASON" >&2
-      echo "              Re-run the service's installer (install.sh --client claude) to configure its channel server." >&2
-      exit "$HARNESS_EXIT_CONFIG"
-      ;;
-    *)
-      AIFY_CHANNEL_ROUTE=dev
-      AIFY_CHANNEL_FLAGS=(--dangerously-load-development-channels server:@@SERVICE_NAME@@-channel)
-      ;;
-  esac
-  export AIFY_CHANNEL_ROUTE
+# --check has already exited. A launch without channel setup could start without delivery.
+_aify_channel_helper="$AIFY_WRAPPER_DIR_FWD/bin/aify-claude-channel.sh"
+if [ ! -r "$_aify_channel_helper" ] || ! . "$_aify_channel_helper" || ! declare -F aify_claude_channel >/dev/null; then
+  echo "[claude-aify] missing or unreadable channel helper $_aify_channel_helper; re-run the installer." >&2
+  exit "$HARNESS_EXIT_CONFIG"
 fi
+aify_claude_channel "$AIFY_OWN_SERVICE" "$AIFY_BRIDGE_DIR_FWD" "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" \
+  "@@SESSION_MCP_B64@@" "$HARNESS_ENDPOINT" "server:@@SERVICE_NAME@@-channel" "${CLAUDE_ARGS[@]}" || exit $?
 
 # Default mode leaves Claude's own MCP config in place. Strict mode replaces it with the
 # own-service config and explicitly opted-in entries, keeping slow servers out of channel startup.

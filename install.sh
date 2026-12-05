@@ -302,7 +302,7 @@ fi
 # the pending hermes config step (bin/aify-hermes-pending-config.mjs), without which a recorded change is never applied.
 # Input validation and launcher common functions are required too: missing ones refuse rather than lose behavior.
 if [ -z "$RENDER_ONLY" ]; then
-  for _helper in bin/aify-herdr-launch.sh bin/aify-node-22.sh bin/aify-hermes-pending-config.mjs bin/aify-input-boundary.sh bin/aify-launcher-common.sh lib/codex-app-server-auth.mjs; do
+  for _helper in bin/aify-herdr-launch.sh bin/aify-node-22.sh bin/aify-hermes-pending-config.mjs bin/aify-input-boundary.sh bin/aify-launcher-common.sh bin/aify-claude-channel.sh lib/codex-app-server-auth.mjs; do
     _needing=()
     for _client in "${CLIENTS[@]}"; do
       if grep -q "$_helper" "$HERE/wrappers/$_client-aify.sh.in" 2>/dev/null; then _needing+=("$_client"); fi
