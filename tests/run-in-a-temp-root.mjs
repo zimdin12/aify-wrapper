@@ -27,7 +27,7 @@ import { SiblingCheckouts } from './sibling-checkouts.mjs';
 import { selectTestFiles, verifyTestLeg } from './test-legs.mjs';
 
 // A named leg adds prerequisites; it does not remove any file from the default suite.
-const defaultFiles = fs.readdirSync('tests').filter(f => f.endsWith('.test.js')).map(f => path.join('tests', f));
+const defaultFiles = fs.readdirSync('tests').filter(f => f.endsWith('.test.js')).map(f => `tests/${f}`);
 let selection;
 try {
   selection = selectTestFiles(process.argv.slice(2), defaultFiles);

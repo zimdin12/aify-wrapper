@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { selectTestFiles, verifyTestLeg } from './test-legs.mjs';
+import { assertExactPartition, qualificationPartition, selectTestFiles, verifyTestLeg } from './test-legs.mjs';
 
 const LEG = '--leg=comms-producer';
 const DASHBOARD_LEG = '--leg=dashboard-wsl';
@@ -12,6 +12,7 @@ const DASHBOARD_FILES = ['tests/wsl-facts.test.js', 'tests/wsl-turn-start.test.j
 const PRODUCER = [
   'tests/codex-auth-registration.test.js',
   'tests/managed-claude-conversation-intent.test.js',
+  'tests/hermes-reset-starts-fresh.test.js',
 ];
 
 test('named test leg selects the producers without removing either from the default', () => {
@@ -25,6 +26,17 @@ test('named test leg selects the producers without removing either from the defa
   assert.throws(() => resolve(['--leg=not-a-leg']), /NOT_RUN: choose one known test leg/);
   assert.throws(() => resolve(['tests/absent.test.js']), /NOT_RUN: .*not a test file/);
   assert.throws(() => selectTestFiles([LEG], base, file => file !== PRODUCER[1]), /NOT_RUN: .*not a test file/);
+});
+
+test('core and named legs cover the default test directory exactly once', () => {
+  const files = fs.readdirSync(import.meta.dirname).filter(name => name.endsWith('.test.js')).map(name => `tests/${name}`);
+  const partition = qualificationPartition(files);
+  const core = partition.get('--leg=core');
+  assert.deepEqual([...partition.keys()], ['--leg=core', LEG, DASHBOARD_LEG]);
+  assert.deepEqual(selectTestFiles(['--leg=core'], files).files, core);
+  assert.deepEqual([...partition.values()].flat().sort(), [...files].sort());
+  assert.throws(() => assertExactPartition(files, [core.slice(1), PRODUCER, DASHBOARD_FILES]), /unassigned qualification file/);
+  assert.throws(() => assertExactPartition(files, [core, PRODUCER, DASHBOARD_FILES, [core[0]]]), /duplicate or unknown qualification file/);
 });
 
 test('comms-producer requires declared checkout, exact clean revision and explicit interpreter', t => {

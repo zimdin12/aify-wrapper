@@ -10,6 +10,7 @@ const LEGS = new Map([
     files: [
       'tests/codex-auth-registration.test.js',
       'tests/managed-claude-conversation-intent.test.js',
+      'tests/hermes-reset-starts-fresh.test.js',
     ],
     verify: verifyCommsProducer,
   }],
@@ -19,12 +20,36 @@ const LEGS = new Map([
   }],
 ]);
 
+const CORE = '--leg=core';
+
+export function assertExactPartition(defaultFiles, groups) {
+  const remaining = new Set(defaultFiles);
+  if (remaining.size !== defaultFiles.length) throw new Error('NOT_RUN: duplicate default test file');
+  for (const files of groups) {
+    for (const file of files) {
+      if (!remaining.delete(file)) throw new Error(`NOT_RUN: duplicate or unknown qualification file ${file}`);
+    }
+  }
+  if (remaining.size) throw new Error(`NOT_RUN: unassigned qualification file ${[...remaining].join(', ')}`);
+}
+
+export function qualificationPartition(defaultFiles) {
+  const named = [...LEGS].map(([leg, { files }]) => [leg, files]);
+  const displaced = new Set(named.flatMap(([, files]) => files));
+  const core = defaultFiles.filter(file => !displaced.has(file));
+  if (!core.length) throw new Error('NOT_RUN: no core test files');
+  const partition = new Map([[CORE, core], ...named]);
+  assertExactPartition(defaultFiles, partition.values());
+  return partition;
+}
+
 export function selectTestFiles(args, defaultFiles, exists = fs.existsSync) {
   const leg = args.find(arg => arg.startsWith('--leg'));
-  if (leg && (args.length !== 1 || !LEGS.has(leg))) {
+  if (leg && (args.length !== 1 || (leg !== CORE && !LEGS.has(leg)))) {
     throw new Error('NOT_RUN: choose one known test leg without file selectors');
   }
-  const files = leg ? LEGS.get(leg).files : args.length ? args : defaultFiles;
+  const files = leg === CORE ? qualificationPartition(defaultFiles).get(CORE)
+    : leg ? LEGS.get(leg).files : args.length ? args : defaultFiles;
   for (const file of files) {
     if (!file.endsWith('.test.js') || !exists(file)) throw new Error(`NOT_RUN: ${file} is not a test file here`);
   }
@@ -32,7 +57,7 @@ export function selectTestFiles(args, defaultFiles, exists = fs.existsSync) {
 }
 
 export function verifyTestLeg(leg, checkouts, env) {
-  if (!leg) return;
+  if (!leg || leg === CORE) return;
   const definition = LEGS.get(leg);
   if (!definition) throw new Error('NOT_RUN: no prerequisite check for this leg');
   return definition.verify(checkouts, env);
