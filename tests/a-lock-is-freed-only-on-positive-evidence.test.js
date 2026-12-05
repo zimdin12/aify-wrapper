@@ -36,7 +36,7 @@ test("liveness: gone only when the OS says so, alive when it answers, unknown fo
  * overrides individual fs calls, with `swapBeforeRename` putting a fresh live holder's token in place just before the
  * judged lock is renamed away (the reviewer's moved-file cases).
  */
-function specimen({ holder, alive = "alive", startedAt, io: faults = {}, swapBeforeRename = false, directory = false }) {
+function specimen({ holder, alive = "alive", startedAt, offsetMs = 0, io: faults = {}, swapBeforeRename = false, directory = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-file-lock-"));
   const lock = path.join(dir, "x.lock");
   const live = JSON.stringify({ pid: process.pid, atMs: Date.now(), nonce: "live" });
@@ -58,7 +58,8 @@ function specimen({ holder, alive = "alive", startedAt, io: faults = {}, swapBef
     }
     return (faults.renameSync ?? fs.renameSync)(from, to);
   };
-  const probe = { ...processes, liveness: () => alive, startTimes: () => startedAt };
+  // Synthetic starts use wall time unless the case supplies an anchored clock.
+  const probe = { ...processes, liveness: () => alive, startTimes: () => startedAt, anchorOffsetMs: () => offsetMs };
   const take = () => {
     let ran = false;
     try {
@@ -96,6 +97,22 @@ test("CONTROLS: a free path is taken; a dead holder's lock is taken at a zero wa
   try {
     assert.equal(reused.take(), true, "a readable start after the lock was taken is a reused pid");
   } finally { reused.cleanup(); }
+});
+
+test("lock takeover compares anchored starts to the wall-clock lock time", () => {
+  const holder = fresh(4242);
+  const offsetMs = -120_000;
+  const anchored = (relativeMs) => new Map([[holder.pid, holder.atMs + offsetMs + relativeMs]]);
+  const live = specimen({ holder, offsetMs, startedAt: anchored(-1000) });
+  const reused = specimen({ holder, offsetMs, startedAt: anchored(1000) });
+  try {
+    assert.equal(live.take(), false, "the live owner keeps the lock");
+    assert.equal(live.left(), JSON.stringify(holder), "the live owner's lock bytes stay intact");
+    assert.equal(reused.take(), true, "retake the lock when the anchored start denotes a reused PID");
+  } finally {
+    live.cleanup();
+    reused.cleanup();
+  }
 });
 
 test("a holder whose pid cannot be probed, or whose start time is missing from the answer, keeps its lock", () => {
