@@ -7,15 +7,18 @@ import { test } from 'node:test';
 import { selectTestFiles, verifyTestLeg } from './test-legs.mjs';
 
 const LEG = '--leg=comms-producer';
+const DASHBOARD_LEG = '--leg=dashboard-wsl';
+const DASHBOARD_FILES = ['tests/wsl-facts.test.js', 'tests/wsl-turn-start.test.js'];
 const PRODUCER = [
   'tests/codex-auth-registration.test.js',
   'tests/managed-claude-conversation-intent.test.js',
 ];
 
 test('named test leg selects the producers without removing either from the default', () => {
-  const base = [...PRODUCER, 'tests/example.test.js'];
+  const base = [...PRODUCER, ...DASHBOARD_FILES, 'tests/example.test.js'];
   const resolve = args => selectTestFiles(args, base, file => base.includes(file));
   assert.deepEqual(resolve([LEG]), { leg: LEG, files: PRODUCER });
+  assert.deepEqual(resolve([DASHBOARD_LEG]), { leg: DASHBOARD_LEG, files: DASHBOARD_FILES });
   assert.deepEqual(resolve([]).files, base);
   assert.deepEqual(resolve([base.at(-1)]).files, [base.at(-1)]);
   assert.throws(() => resolve([LEG, base.at(-1)]), /NOT_RUN: choose one known test leg/);

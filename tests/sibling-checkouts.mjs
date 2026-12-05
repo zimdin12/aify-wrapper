@@ -52,6 +52,18 @@ export class SiblingCheckouts {
  }
 }
 
+/** Git for a selected source only. The exact checkout can sit on a Windows mount under WSL. */
+export function checkoutGit(root, env = process.env) {
+ const physical=fs.realpathSync(root);
+ const gitEnv={...Object.fromEntries(Object.entries(env).filter(([key])=>!/^GIT_/i.test(key))),GIT_OPTIONAL_LOCKS:'0'};
+ const git=(...args)=>execFileSync('git',['-c',`safe.directory=${physical.split(path.sep).join('/')}`,
+  '-c','core.fsmonitor=false','-C',physical,...args],{
+  env:gitEnv,encoding:'utf8',windowsHide:true,timeout:10000,stdio:['ignore','pipe','pipe'],
+ }).trim();
+ if(path.relative(physical,fs.realpathSync(git('rev-parse','--show-toplevel'))))throw Error('not the checkout root');
+ return git;
+}
+
 /** No discovery after sealing: required gates refuse, optional coverage names what was not run. */
 export function checkoutSource({variable,files,required=false,env=process.env,label=variable}){
  const root=env[variable]??'';
