@@ -15,20 +15,20 @@ const PRODUCER = [
   'tests/hermes-reset-starts-fresh.test.js',
 ];
 
-test('named test leg selects the producers without removing either from the default', () => {
+test('a bare test run selects core, while composed files stay explicitly runnable', () => {
   const base = [...PRODUCER, ...DASHBOARD_FILES, 'tests/example.test.js'];
   const resolve = args => selectTestFiles(args, base, file => base.includes(file));
   assert.deepEqual(resolve([LEG]), { leg: LEG, files: PRODUCER });
   assert.deepEqual(resolve([DASHBOARD_LEG]), { leg: DASHBOARD_LEG, files: DASHBOARD_FILES });
-  assert.deepEqual(resolve([]).files, base);
-  assert.deepEqual(resolve([base.at(-1)]).files, [base.at(-1)]);
+  assert.deepEqual(resolve([]), { leg: '--leg=core', files: [base.at(-1)] });
+  assert.deepEqual(resolve([PRODUCER[0], DASHBOARD_FILES[0]]).files, [PRODUCER[0], DASHBOARD_FILES[0]]);
   assert.throws(() => resolve([LEG, base.at(-1)]), /NOT_RUN: choose one known test leg/);
   assert.throws(() => resolve(['--leg=not-a-leg']), /NOT_RUN: choose one known test leg/);
   assert.throws(() => resolve(['tests/absent.test.js']), /NOT_RUN: .*not a test file/);
   assert.throws(() => selectTestFiles([LEG], base, file => file !== PRODUCER[1]), /NOT_RUN: .*not a test file/);
 });
 
-test('core and named legs cover the default test directory exactly once', () => {
+test('core and named legs cover the test directory exactly once', () => {
   const files = fs.readdirSync(import.meta.dirname).filter(name => name.endsWith('.test.js')).map(name => `tests/${name}`);
   const partition = qualificationPartition(files);
   const core = partition.get('--leg=core');

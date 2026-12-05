@@ -3,8 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkoutGit } from './sibling-checkouts.mjs';
 
-// A named leg selects these files. Until all composed legs are mandatory in the release
-// command, the default selection still runs every test file.
+// The default core excludes these separately required qualification legs.
 const LEGS = new Map([
   ['--leg=comms-producer', {
     files: [
@@ -44,12 +43,12 @@ export function qualificationPartition(defaultFiles) {
 }
 
 export function selectTestFiles(args, defaultFiles, exists = fs.existsSync) {
-  const leg = args.find(arg => arg.startsWith('--leg'));
-  if (leg && (args.length !== 1 || (leg !== CORE && !LEGS.has(leg)))) {
+  const leg = args.length === 0 ? CORE : args.find(arg => arg.startsWith('--leg'));
+  if (args.length && leg && (args.length !== 1 || (leg !== CORE && !LEGS.has(leg)))) {
     throw new Error('NOT_RUN: choose one known test leg without file selectors');
   }
   const files = leg === CORE ? qualificationPartition(defaultFiles).get(CORE)
-    : leg ? LEGS.get(leg).files : args.length ? args : defaultFiles;
+    : leg ? LEGS.get(leg).files : args;
   for (const file of files) {
     if (!file.endsWith('.test.js') || !exists(file)) throw new Error(`NOT_RUN: ${file} is not a test file here`);
   }
@@ -57,7 +56,8 @@ export function selectTestFiles(args, defaultFiles, exists = fs.existsSync) {
 }
 
 export function verifyTestLeg(leg, checkouts, env) {
-  if (!leg || leg === CORE) return;
+  if (!leg) return;
+  if (leg === CORE) return { scope: 'core only; not a release receipt' };
   const definition = LEGS.get(leg);
   if (!definition) throw new Error('NOT_RUN: no prerequisite check for this leg');
   return definition.verify(checkouts, env);

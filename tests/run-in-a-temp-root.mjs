@@ -26,7 +26,7 @@ import { withoutAgentSession } from '../lib/inherited-session.mjs';
 import { SiblingCheckouts } from './sibling-checkouts.mjs';
 import { selectTestFiles, verifyTestLeg } from './test-legs.mjs';
 
-// A named leg adds prerequisites; it does not remove any file from the default suite.
+// The bare command runs core. The full qualification script requires the other legs.
 const defaultFiles = fs.readdirSync('tests').filter(f => f.endsWith('.test.js')).map(f => `tests/${f}`);
 let selection;
 try {
