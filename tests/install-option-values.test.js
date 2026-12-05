@@ -18,8 +18,8 @@ const posix = (p) => p.split(path.sep).join("/");
 // Every current valued parser arm ends in shift 2. The test's expected refusal is independent of its implementation.
 const VALUED = [...fs.readFileSync(INSTALL, "utf8").matchAll(/^\s+(--[a-z-]+)\).*shift 2/gm)].map((m) => m[1]);
 
-function fixture(t) {
-  const { dir, PATH } = sealedPath(["claude"]);
+function fixture(t, client = "claude") {
+  const { dir, PATH } = sealedPath([client]);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const home = path.join(dir, "home");
   const out = path.join(dir, "out");
@@ -32,9 +32,9 @@ function fixture(t) {
     return spawnSync("bash", [INSTALL, ...args], { env, cwd: dir, encoding: "utf8", timeout: 120_000 });
   }
   // Actual aify-env bin/aify-env-install.mjs:92 option vector, then the safety-only scratch render destination.
-  const args = ["--client", "claude", "--endpoint", NOWHERE, "--registry", posix(registry), "--render-only", posix(out)];
+  const args = ["--client", client, "--endpoint", NOWHERE, "--registry", posix(registry), "--render-only", posix(out)];
   function rendered() {
-    const file = path.join(out, "claude-aify");
+    const file = path.join(out, `${client}-aify`);
     assert.ok(fs.existsSync(file), "a successful installer did not write the expected scratch launcher");
     return fs.readFileSync(file, "utf8");
   }
@@ -109,6 +109,28 @@ test("CONTROL: a dash-prefixed bridge directory and an empty KEY=VALUE are not m
   });
   assert.equal(values.status, 0, values.stderr);
   assert.equal(values.stdout.trimEnd(), "--help", "a path that spells an option was rejected or consumed");
+});
+
+test("Hermes renders a dash-prefixed relative host repo with spaces", (t) => {
+  const f = fixture(t, "hermes");
+  const host = "-source tree";
+  fs.mkdirSync(path.join(f.dir, host, "integrations", "hermes-aify-plugin"), { recursive: true });
+  const pluginPath = (repo) => {
+    const result = f.run([...f.args, "--host-repo", repo]);
+    assert.equal(result.status, 0, `Hermes host repo ${repo}: ${result.stderr}`);
+    const assignment = f.rendered().split(/\r?\n/).find(line => line.startsWith("AIFY_HERMES_PLUGIN_PATH="));
+    assert.ok(assignment, "rendered launcher has no plugin path");
+    const value = spawnSync("bash", ["--noprofile", "--norc", "-c", `${assignment}\nprintf '%s' "$AIFY_HERMES_PLUGIN_PATH"`], {
+      cwd: f.dir, env: f.env, encoding: "utf8",
+    });
+    assert.equal(value.status, 0, value.stderr);
+    return value.stdout;
+  };
+  const control = pluginPath(`./${host}`);
+  const expected = `${host}/integrations/hermes-aify-plugin`;
+  assert.equal(control, process.platform === "win32" ? expected : `./${expected}`);
+  assert.equal(pluginPath(host), expected);
+  assert.deepEqual(fs.readdirSync(f.home), [], "render-only reached the home directory");
 });
 
 for (const args of [

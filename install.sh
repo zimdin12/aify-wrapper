@@ -45,7 +45,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # through, so this is a no-op off Windows.
 node_path() {
   if command -v cygpath >/dev/null 2>&1; then
-    cygpath -m "$1"
+    cygpath -m -- "$1"
   else
     printf %s "$1"
   fi
