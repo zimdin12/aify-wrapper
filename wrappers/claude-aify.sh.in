@@ -25,6 +25,11 @@
 #| mcp/stdio/tests/claude-wrapper-template.test.js.
 set -euo pipefail
 
+# Keep the birth token out of every setup child and out of shell tracing.
+if [ -n "${AIFY_LAUNCH_READY_TOKEN+x}" ]; then set +x; fi
+AIFY_PRIVATE_LAUNCH_READY_TOKEN="${AIFY_LAUNCH_READY_TOKEN:-}"
+export -n AIFY_PRIVATE_LAUNCH_READY_TOKEN
+unset AIFY_LAUNCH_READY_TOKEN
 # THE BRIDGE DIRECTORY AS NATIVE NODE OPENS IT, converted ONCE, before anything hands it to node.
 # `@@BRIDGE_DIR@@` is rendered MSYS-style on Windows (/c/Users/...). Bash reads that; native Windows
 # node reads it only while Git Bash rewrites the argument on the way, and MSYS_NO_PATHCONV=1 -- which
@@ -110,6 +115,7 @@ fi
 # beats both because that is what an operator means by typing it.
 HARNESS_WRAPPER_RUNTIME="claude-code"
 HARNESS_WRAPPER_VERSION="@@WRAPPER_VERSION@@"
+HARNESS_WRAPPER_LAUNCH_READY="1"
 #| Baked at install, never read at launch: parsing the registry on every start would spend the
 #| MCP discovery budget hermes gives us, and a launcher cannot learn about a service that was
 #| registered after it was written anyway. This is how a holder of the CURRENT registry can
@@ -944,7 +950,22 @@ if [ -n "$AIFY_OWN_SERVICE" ] && [ "$CLAUDE_AIFY_SHARED" != true ] && [ "$AIFY_S
   # that happens to share the same --resume session id (handle collision).
   node "$AIFY_BRIDGE_DIR_FWD/reap-managed-claude.js" "$CLAUDE_RESUME_ID" "$CLAUDE_AIFY_AGENT_ID" >/dev/null 2>&1 || true
 fi
-
+aify_finish_launch_setup() {
+  # Lifetime admission can clear a mismatched binding; capture the expectation first.
+  local ready_required=false
+  if [ "$AIFY_SESSION_MODE" = managed ] && [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ] &&
+     [ -n "${AIFY_DEFINITION_INCARNATION:-}" ] && [ -n "${AIFY_DEFINITION_REVISION:-}" ]; then ready_required=true; fi
+  aify_lifetime_start "${CLAUDE_AIFY_AGENT_ID:-}" claude "$AIFY_SESSION_MODE" SessionStart || exit $?
+  aify_model_selection_start "${CLAUDE_AIFY_AGENT_ID:-}" "${CLAUDE_RESUME_ID:-}" "${AIFY_HOOK_NAMED:-$AIFY_HOOK_SETTINGS}" "${CLAUDE_AIFY_PASSTHRU[@]}"
+  if [ "$ready_required" = true ] || [ -n "$AIFY_PRIVATE_LAUNCH_READY_TOKEN" ]; then
+    if [ "$ready_required" != true ] || [ -z "$AIFY_PRIVATE_LAUNCH_READY_TOKEN" ] || [ "$CLAUDE_AIFY_AGENT_ID" != "${AIFY_LIFETIME_AGENT:-}" ] ||
+       ! node "$AIFY_WRAPPER_DIR_FWD/bin/aify-launcher-ready.mjs" >/dev/null 2>&1 <<< "$AIFY_PRIVATE_LAUNCH_READY_TOKEN"; then
+      echo "[claude-aify] Env did not acknowledge launcher readiness; runtime not started." >&2
+      exit "$HARNESS_EXIT_CONFIG"
+    fi
+  fi
+  unset AIFY_PRIVATE_LAUNCH_READY_TOKEN
+}
 # --shared: HAND THE SESSION TO THE HOST TIER instead of running it as a child of this shell.
 #
 # It asks aify-env to run THIS WRAPPER again, without the flag, and attaches to it. So what runs is
@@ -971,8 +992,7 @@ fi
 # runs claude writes them, and never in CLAUDE_ARGS, which the channel and resume scans read.
 aify_place_instructions "${CLAUDE_AIFY_AGENT_ID:-}"
 
-aify_lifetime_start "${CLAUDE_AIFY_AGENT_ID:-}" claude "$AIFY_SESSION_MODE" SessionStart || exit $?
-aify_model_selection_start "${CLAUDE_AIFY_AGENT_ID:-}" "${CLAUDE_RESUME_ID:-}" "${AIFY_HOOK_NAMED:-$AIFY_HOOK_SETTINGS}" "${CLAUDE_AIFY_PASSTHRU[@]}"
+aify_finish_launch_setup
 AIFY_RUNTIME_RUNNING=1
 claude "${AIFY_CHANNEL_FLAGS[@]}" "${CLAUDE_MCP_FLAGS[@]}" "${CLAUDE_PERMISSION_FLAGS[@]}" "${CLAUDE_INSTRUCTION_FLAGS[@]}" "${CLAUDE_ARGS[@]}"
 STATUS=$?

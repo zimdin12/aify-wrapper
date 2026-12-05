@@ -124,6 +124,7 @@ function wrapper(client, { bridge, wrapperDir }) {
     assert.equal(source.indexOf(start, a + start.length), -1, `ambiguous region ${start}`);
     ranges.push([a + (start.startsWith("fi\n") ? 3 : 0), b]);
   }
+  if (client === "claude") region("# Keep the birth token", "# THE BRIDGE DIRECTORY");
   region(client === "claude" ? 'AIFY_OWN_SERVICE="@@SERVICE_NAME@@"' : 'AIFY_BRIDGE_DIR_FWD="@@BRIDGE_DIR@@"', "# ── Herdr:");
   region('HARNESS_IDENTITY="', 'HARNESS_CWD="');
   region('HARNESS_EXTRA_ENV="${HARNESS_EXTRA_ENV:-}"', '\n');
@@ -146,6 +147,7 @@ function wrapper(client, { bridge, wrapperDir }) {
     // Include the production partial-install fallbacks that the actual tail now calls; never invent them in probes.
     region("# Model reporting is a separate job", "if aify_herdr_hooks_report 2>/dev/null; then");
     region("AIFY_RUNTIME_RUNNING=0\n_aify_runtime_exited()", "# The lease is claimed by the run");
+    region("aify_finish_launch_setup() {", "# --shared: HAND THE SESSION");
     region('if [ "$CLAUDE_AIFY_SHARED" = true ]; then', null);
   } else if (client === "codex") {
     region('_codex_app_command=codex\n', 'if ! wait_for_port "$PORT" "$APP_SERVER_PID"; then');
