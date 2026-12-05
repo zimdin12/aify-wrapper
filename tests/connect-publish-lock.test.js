@@ -32,7 +32,7 @@ for(const [name,state,reused]of [['dead','gone',false],['reused','alive',true]])
 // Injected state cases above prove policy, not that the old writer actually produces this shape.
 test('an abruptly exited owned legacy writer is recovered through actual wrapper liveness',async t=>{
  const f=fixture(t);fs.unlinkSync(f.lock);const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
- const legacy=path.join(f.dir,'legacy-publisher.mjs');fs.writeFileSync(legacy,execFileSync('git',['-C',root,'show','dacd4a1cb6a98797fb23eebc8a59c788c97b50bd:lib/registry-publish.mjs']));
+ const legacy=path.join(f.dir,'legacy-publisher.mjs');fs.writeFileSync(legacy,execFileSync('git',['-C',root,'show','686579d1113cae78c9e4fa562b5440786172daee:lib/registry-publish.mjs']));
  const writer=path.join(f.dir,'owned-writer.mjs');fs.writeFileSync(writer,`import {acquireLock} from ${JSON.stringify(pathToFileURL(legacy).href)};await acquireLock(process.argv[2]);process.exit(23);`);
  const child=spawnSync(process.execPath,[writer,f.file],{encoding:'utf8',timeout:10000});assert.equal(child.status,23,child.stderr);
  const recorded=JSON.parse(fs.readFileSync(f.lock,'utf8'));assert.deepEqual(Object.keys(recorded),['pid','at','nonce']);assert.equal(recorded.pid,child.pid);

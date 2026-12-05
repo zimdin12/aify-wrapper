@@ -20,7 +20,7 @@ function fixture(t){
 }
 test('copy-alone renderer adds only generated provenance to approved parent healthy bytes',t=>{
  const f=fixture(t),args=['probe-aify.sh.in',native(f.target),'ENDPOINT=http://127.0.0.2:1/p?a=1&b=2'];
- const parent=spawnSync('git',['-C',ROOT,'show','262c6e4:render.sh'],{encoding:'utf8'});assert.equal(parent.status,0,parent.stderr);
+ const parent=spawnSync('git',['-C',ROOT,'show','d6c4e32f7269c5e4afe2d920a048d79ab8f4b60c:render.sh'],{encoding:'utf8'});assert.equal(parent.status,0,parent.stderr);
  const before=path.join(f.dir,'before-render.sh');fs.writeFileSync(before,parent.stdout);
  const old=spawnSync('bash',[native(before),...args],{env:f.env,encoding:'utf8'});assert.equal(old.status,0,old.stderr);const expected=fs.readFileSync(f.target);
  const current=spawnSync('bash',[native(path.join(f.dir,'render.sh')),...args],{env:f.env,encoding:'utf8'});

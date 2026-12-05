@@ -29,7 +29,7 @@ function fixture(t){
  return{dir,target,records,env,render,good,snapshot};
 }
 test('direct argv preserves parent body bytes and matches framed output including provenance',t=>{
- const f=fixture(t),parent=spawnSync('git',['-C',ROOT,'show','262c6e4:render.sh'],{encoding:'utf8'});assert.equal(parent.status,0,'approved parent source missing');
+ const f=fixture(t),parent=spawnSync('git',['-C',ROOT,'show','d6c4e32f7269c5e4afe2d920a048d79ab8f4b60c:render.sh'],{encoding:'utf8'});assert.equal(parent.status,0,'approved parent source missing');
  const beforeFile=path.join(f.dir,'before-render.sh');fs.writeFileSync(beforeFile,parent.stdout);
  const args=['probe-aify.sh.in',native(f.target),...f.good];
  const before=spawnSync('bash',[native(beforeFile),...args],{env:f.env,encoding:'utf8'});assert.equal(before.status,0,before.stderr);const bytes=fs.readFileSync(f.target);
