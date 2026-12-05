@@ -78,9 +78,10 @@ try {
     home: home.split(path.sep).join("/"),
     fileSetRoot: args.fileSetRoot,
     packageRoot: args.packageRoot || path.join(home, ".aify", "packages"),
-    npm: (npmArgs) => {
+    npm: (npmArgs, { localGit = false } = {}) => {
       if (!npmCli) throw new Refused(`npm's CLI is not beside ${process.execPath}; pass --npm-cli <path to npm-cli.js>`);
-      return npmTool(npmCli, process.env, Refused)(npmArgs);
+      const env = localGit ? { ...process.env, GIT_ALLOW_PROTOCOL: "file" } : process.env;
+      return npmTool(npmCli, env, Refused)(npmArgs);
     },
     execPath: process.execPath.split(path.sep).join("/"),
     stagingDir: fs.mkdtempSync(path.join(os.tmpdir(), "aify-connect-fetched-")),
