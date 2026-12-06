@@ -662,7 +662,7 @@ AIFY_DECLARED_STDIO_B64="" AIFY_DECLARED_STRICT_JSON=""
 unset AIFY_CHANNEL_SERVICE AIFY_CHANNEL_ENDPOINT
 if [ -n "@@CLAUDE_CHANNEL_PLAN_B64@@" ]; then
   aify_declared_claude_channel "@@CLAUDE_CHANNEL_PLAN_B64@@" "$AIFY_OWN_SERVICE" "$HARNESS_ENDPOINT" \
-    "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" "@@SESSION_MCP_B64@@" "${CLAUDE_ARGS[@]}" || exit 78
+    "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" "@@SESSION_MCP_B64@@" "${CLAUDE_ARGS[@]}" || exit "$HARNESS_EXIT_CONFIG"
 else
   aify_claude_channel "$AIFY_OWN_SERVICE" "$AIFY_BRIDGE_DIR_FWD" "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" \
     "@@SESSION_MCP_B64@@" "$HARNESS_ENDPOINT" "server:@@SERVICE_NAME@@-channel" "${CLAUDE_ARGS[@]}" || exit $?

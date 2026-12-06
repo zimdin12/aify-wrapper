@@ -65,7 +65,7 @@ const PLUGIN_INSTALLED = {
 const READY = { ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer(), ...PLUGIN_INSTALLED };
 
 /** Launch, keeping a copy of the strict MCP config when there is one. */
-function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false, registry } = {}) {
+function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false, registry, configExit } = {}) {
   const keep = fs.mkdtempSync(path.join(os.tmpdir(), "aify-channel-route-"));
   const copy = path.join(keep, "mcp.json");
   const result = launch("claude", args, {
@@ -74,6 +74,11 @@ function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false
     env: { ...(process.env.ComSpec ? { ComSpec: process.env.ComSpec } : {}), ProgramFiles: path.join(keep, "no-program-files"), ...env },
     edit: (text) => {
       if (missingHelper) text = text.replace("/bin/aify-claude-channel.sh", "/missing/bin/aify-claude-channel.sh");
+      if (configExit !== undefined) {
+        // The launcher's config refusal is one named value; a renamed or moved definition must fail here, not pass by default.
+        assert.equal(text.split("\nHARNESS_EXIT_CONFIG=78\n").length, 2, "the launcher no longer defines HARNESS_EXIT_CONFIG once");
+        text = text.replace("\nHARNESS_EXIT_CONFIG=78\n", `\nHARNESS_EXIT_CONFIG=${configExit}\n`);
+      }
       return text.replace("  # Strict mode (AIFY_CLAUDE_STRICT_MCP=1): only the config above is visible",
         `  cp "$AIFY_MCP_CONFIG" "${posix(copy)}"\n  # Strict mode (AIFY_CLAUDE_STRICT_MCP=1): only the config above is visible`);
     },
@@ -180,6 +185,21 @@ test("strict mode on a bridge without claude-channel.js: refused with the repair
   const healthy = run({ ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer() }, { env: { AIFY_CLAUDE_STRICT_MCP: "1" } });
   assert.equal(healthy.run.status, 0, healthy.run.stderr);
   assert.deepEqual(healthy.args.slice(0, 2), DEV, "the same strict launch with the script keeps the development channel");
+});
+
+test("every channel refusal exits with the launcher's HARNESS_EXIT_CONFIG, not a separate 78", (t) => {
+  const { registry, env } = declaredFixture(t);
+  const invalidRoute = { ...ROUTE_MODULES, "wrapper/lib/channel-route-cli.mjs": 'process.stdout.write("none\\nfixture refusal\\n");\n' };
+  const cases = [
+    ["no channel server", ROUTE_MODULES, {}],
+    ["strict mode without its channel script", { ...ROUTE_MODULES, ...userScopeServer() }, { env: { AIFY_CLAUDE_STRICT_MCP: "1" } }],
+    ["a declared route the CLI cannot read", {}, { registry, env }],
+    ["a declared route the CLI refuses", invalidRoute, { registry, env }],
+  ];
+  for (const [name, files, opts] of cases) {
+    const result = run(files, { ...opts, configExit: 79 });
+    assert.deepEqual({ status: result.run.status, args: result.args }, { status: 79, args: [] }, `${name}: ${result.run.stderr}`);
+  }
 });
 
 for (const [name, files, opts] of [

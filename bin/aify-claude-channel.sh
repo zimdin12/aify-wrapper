@@ -1,6 +1,7 @@
 # Sourced by claude-aify at the channel setup boundary. Defines a function, starts nothing.
 # Usage: aify_claude_channel SERVICE BRIDGE ROUTE_CLI SESSION_MCP_B64 ENDPOINT DEV_TARGET [CLAUDE_ARG ...]
 # Sets AIFY_CHANNEL_FLAGS and the channel environment in the calling shell.
+# Refusals return the caller's HARNESS_EXIT_CONFIG, which claude-aify defines before sourcing this file.
 aify_claude_channel() {
   local _aify_service="$1" _aify_bridge="$2" _aify_route_cli="$3" _aify_session_mcp="$4"
   local _aify_endpoint="$5" _aify_dev_target="$6" _aify_route_text
@@ -35,7 +36,7 @@ aify_claude_channel() {
     none)
       echo "[claude-aify] this session would start with no channel: $AIFY_CHANNEL_REASON" >&2
       echo "              Re-run the service's installer (install.sh --client claude) to configure its channel server." >&2
-      return 78
+      return "$HARNESS_EXIT_CONFIG"
       ;;
     *)
       AIFY_CHANNEL_ROUTE=dev
@@ -52,7 +53,7 @@ aify_declared_claude_channel() {
   shift 5
   _aify_declared_result="$(AIFY_CHANNEL_DECLARED_PLAN="$_aify_declared_plan" AIFY_CHANNEL_SERVICE="$_aify_declared_own" \
     AIFY_CHANNEL_RESOLVED_BASE="$_aify_declared_base" AIFY_CHANNEL_SESSION_MCP="$_aify_declared_tools" \
-    AIFY_CLAUDE_STRICT_MCP="${AIFY_CLAUDE_STRICT_MCP:-0}" node "$_aify_declared_cli" "$@")" || return 78
+    AIFY_CLAUDE_STRICT_MCP="${AIFY_CLAUDE_STRICT_MCP:-0}" node "$_aify_declared_cli" "$@")" || return "$HARNESS_EXIT_CONFIG"
   {
     IFS= read -r AIFY_CHANNEL_ROUTE
     IFS= read -r AIFY_CHANNEL_REASON
@@ -68,7 +69,7 @@ aify_declared_claude_channel() {
       export AIFY_CHANNEL_SERVICE="$_aify_declared_service" AIFY_CHANNEL_ENDPOINT="$_aify_declared_endpoint"
       ;;
     dev:server:?*) AIFY_CHANNEL_FLAGS=(--dangerously-load-development-channels "$_aify_declared_target") ;;
-    *) printf '[claude-aify] declared channel refused: %s\n' "${AIFY_CHANNEL_REASON:-invalid route response}" >&2; return 78 ;;
+    *) printf '[claude-aify] declared channel refused: %s\n' "${AIFY_CHANNEL_REASON:-invalid route response}" >&2; return "$HARNESS_EXIT_CONFIG" ;;
   esac
   export AIFY_CHANNELS_ENABLED=1 AIFY_CHANNEL_ROUTE
 }
