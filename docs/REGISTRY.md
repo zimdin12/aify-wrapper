@@ -110,8 +110,8 @@ session ends.
 Nothing is written to `~/.claude.json`: running sessions rewrite that file, so an installer that edits
 it races them.
 
-- A host where no service opted in gets no `--mcp-config` at all, the same launch as before.
-- Strict mode is unaffected. It carries `strictMcp` services only.
+- A host where no service opted in and no declared channel was selected gets no session `--mcp-config`.
+- Strict mode keeps the coordinating service, the chosen channel, and the services that opted into `strictMcp`.
 - The entry's env block holds the `endpointEnv` names bound to the endpoint, and nothing else.
 - **`keyEnv` beside `sessionInject.mcp` is refused at parse**, because the key's value would be baked
   into every launcher (WRAP-M1). A service that opts in reads its key itself, from its `credentialRef`
@@ -124,7 +124,15 @@ it races them.
 - Keys at entry level that this parser does not read, such as aify-env's `advertise`, are accepted and dropped from
   the parsed entry. Other readers of the same file own them.
 
-The installer gets the document from `registry-cli.mjs session-fragment-b64 <path>`:
+A declared Claude channel follows the coordinating service, or the sole eligible declaration when there is no own
+service. An ambiguous declaration refuses. A service without a declaration keeps the old channel route. The
+launcher keeps the existing plugin admission, actual-command and producer checks; a declaration does not install
+or allowlist a plugin. On the development route the endpoint bindings belong to the selected server's MCP entry.
+On the plugin route the launcher supplies `AIFY_CHANNEL_SERVICE` and `AIFY_CHANNEL_ENDPOINT` to the process;
+the service's plugin uses that endpoint only when the service name matches its own. The launcher checks paths,
+not installed-file hashes. Installed byte drift is tracked separately in aify-comms #69.
+
+The installer gets the tools document from `registry-cli.mjs session-fragment-b64 <path>`:
 
 | case | stdout | exit |
 |---|---|---|

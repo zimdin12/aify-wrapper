@@ -65,11 +65,11 @@ const PLUGIN_INSTALLED = {
 const READY = { ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer(), ...PLUGIN_INSTALLED };
 
 /** Launch, keeping a copy of the strict MCP config when there is one. */
-function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false } = {}) {
+function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false, registry } = {}) {
   const keep = fs.mkdtempSync(path.join(os.tmpdir(), "aify-channel-route-"));
   const copy = path.join(keep, "mcp.json");
   const result = launch("claude", args, {
-    files,
+    files, registry,
     // A known Program Files holding no ClaudeCode admin policy: an unknown one would decline the plugin route (CR5).
     env: { ...(process.env.ComSpec ? { ComSpec: process.env.ComSpec } : {}), ProgramFiles: path.join(keep, "no-program-files"), ...env },
     edit: (text) => {
@@ -85,6 +85,53 @@ function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false
 
 const DEV = ["--dangerously-load-development-channels", "server:aify-comms-channel"];
 const PLUGIN = ["--channels", "plugin:aify-channel@aify-local"];
+
+function declaredFixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-declared-channel-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const script = path.join(dir, "claude-channel.js");
+  const pluginScript = path.join(dir, "claude-channel-plugin.mjs");
+  fs.writeFileSync(script, GATED);
+  fs.writeFileSync(pluginScript, "// the installed plugin entry\n");
+  const channel = { server: "declared-notify", plugin: "declared-plugin@owned-market" };
+  const registry = { version: 1, services: { "aify-comms": {
+    endpoint: "http://127.0.0.2:1", endpointEnv: ["NOTICE_ENDPOINT"], channel,
+    mcp: [{ name: channel.server, command: "node", args: [script] }],
+  } } };
+  return { registry, channel, script, pluginScript,
+    env: { HARNESS_ENDPOINT: "http://127.0.0.2:3", NOTICE_ENDPOINT: "operator-owned" } };
+}
+
+for (const strict of [false, true]) test(`declared ${strict ? "strict" : "default"} development uses only a per-server endpoint`, (t) => {
+  const { registry, channel, script, env } = declaredFixture(t);
+  const result = run(ROUTE_MODULES, { registry, env: { ...env, AIFY_CLAUDE_STRICT_MCP: strict ? "1" : "0" } });
+  assert.equal(result.run.status, 0, result.run.stderr);
+  assert.deepEqual(result.args.slice(0, 2), [DEV[0], `server:${channel.server}`]);
+  const session = Object.entries(result.sessionFiles).find(([name]) => name.endsWith("/mcp.json"));
+  const config = strict ? result.config : JSON.parse(session?.[1] ?? "{}");
+  assert.deepEqual(config.mcpServers?.[channel.server], { command: "node", args: [script], env: { NOTICE_ENDPOINT: env.HARNESS_ENDPOINT } });
+  assert.equal(result.started.NOTICE_ENDPOINT, "operator-owned");
+  assert.equal(result.started.AIFY_CHANNEL_ENDPOINT, undefined);
+  assert.equal(result.started.AIFY_CHANNEL_SERVICE, undefined);
+});
+
+test("a declared plugin gets the fixed service and endpoint bindings, not a global copy of endpointEnv", { skip: ONLY_WINDOWS }, (t) => {
+  const { registry, channel, pluginScript, env } = declaredFixture(t);
+  const files = { ...ROUTE_MODULES,
+    "stubs/reg.cmd": regStub(JSON.stringify({ allowedChannelPlugins: [{ plugin: "declared-plugin", marketplace: "owned-market" }] })),
+    "<home>/.claude/plugins/installed_plugins.json": ({ home }) =>
+      JSON.stringify({ plugins: { [channel.plugin]: [{ scope: "user", installPath: path.join(home, "cache", "declared") }] } }),
+    "<home>/cache/declared/.claude-plugin/plugin.json": JSON.stringify({ name: "declared-plugin",
+      mcpServers: { [channel.server]: { command: "node", args: [pluginScript] } } }),
+  };
+  const result = run(files, { registry, env });
+  assert.equal(result.run.status, 0, result.run.stderr);
+  assert.deepEqual(result.args.slice(0, 2), ["--channels", `plugin:${channel.plugin}`]);
+  assert.equal(result.started.AIFY_CHANNEL_SERVICE, "aify-comms");
+  assert.equal(result.started.AIFY_CHANNEL_ENDPOINT, env.HARNESS_ENDPOINT);
+  assert.equal(result.started.NOTICE_ENDPOINT, "operator-owned");
+  assert.deepEqual(Object.keys(result.sessionFiles).filter(name => name.endsWith("/mcp.json")), []);
+});
 
 test("missing channel setup still permits --check but refuses to start Claude", () => {
   const files = { ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer() };

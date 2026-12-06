@@ -658,8 +658,15 @@ if [ ! -r "$_aify_channel_helper" ] || ! . "$_aify_channel_helper" || ! declare 
   echo "[claude-aify] missing or unreadable channel helper $_aify_channel_helper; re-run the installer." >&2
   exit "$HARNESS_EXIT_CONFIG"
 fi
-aify_claude_channel "$AIFY_OWN_SERVICE" "$AIFY_BRIDGE_DIR_FWD" "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" \
-  "@@SESSION_MCP_B64@@" "$HARNESS_ENDPOINT" "server:@@SERVICE_NAME@@-channel" "${CLAUDE_ARGS[@]}" || exit $?
+AIFY_DECLARED_STDIO_B64="" AIFY_DECLARED_STRICT_JSON=""
+unset AIFY_CHANNEL_SERVICE AIFY_CHANNEL_ENDPOINT
+if [ -n "@@CLAUDE_CHANNEL_PLAN_B64@@" ]; then
+  aify_declared_claude_channel "@@CLAUDE_CHANNEL_PLAN_B64@@" "$AIFY_OWN_SERVICE" "$HARNESS_ENDPOINT" \
+    "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" "@@SESSION_MCP_B64@@" "${CLAUDE_ARGS[@]}" || exit 78
+else
+  aify_claude_channel "$AIFY_OWN_SERVICE" "$AIFY_BRIDGE_DIR_FWD" "$AIFY_WRAPPER_DIR_FWD/lib/channel-route-cli.mjs" \
+    "@@SESSION_MCP_B64@@" "$HARNESS_ENDPOINT" "server:@@SERVICE_NAME@@-channel" "${CLAUDE_ARGS[@]}" || exit $?
+fi
 
 # Default mode leaves Claude's own MCP config in place. Strict mode replaces it with the
 # own-service config and explicitly opted-in entries, keeping slow servers out of channel startup.
@@ -719,15 +726,16 @@ if [ "${AIFY_CLAUDE_STRICT_MCP:-0}" = "1" ]; then
   else
     _aify_comms_entry="\"@@SERVICE_NAME@@\": { \"command\": \"${_mcp_cmd}\", \"args\": [${_mcp_args}], \"env\": { \"AIFY_SERVER_URL\": \"$HARNESS_ENDPOINT\", \"CLAUDE_MCP_SERVER_URL\": \"$HARNESS_ENDPOINT\" } },"
   fi
+  _aify_strict_channel="$AIFY_DECLARED_STRICT_JSON"
+  if [ -z "$_aify_strict_channel" ]; then
+    printf -v _aify_strict_channel '    "%s": {\n      "command": "node",\n      "args": ["%s/claude-channel.js"],\n      "env": { "AIFY_SERVER_URL": "%s", "CLAUDE_MCP_SERVER_URL": "%s" }\n    }' \
+      "@@SERVICE_NAME@@-channel" "$AIFY_BRIDGE_DIR_FWD" "$HARNESS_ENDPOINT" "$HARNESS_ENDPOINT"
+  fi
   cat > "$AIFY_MCP_CONFIG" <<JSON
 {
   "mcpServers": {
     ${_aify_comms_entry}
-    "@@SERVICE_NAME@@-channel": {
-      "command": "node",
-      "args": ["${AIFY_BRIDGE_DIR_FWD}/claude-channel.js"],
-      "env": { "AIFY_SERVER_URL": "$HARNESS_ENDPOINT", "CLAUDE_MCP_SERVER_URL": "$HARNESS_ENDPOINT" }
-    }${AIFY_STRICT_EXTRA}
+${_aify_strict_channel}${AIFY_STRICT_EXTRA}
   }
 }
 JSON
@@ -866,10 +874,11 @@ fi
 # lease refused rewrote the running agent's document (review of f177604). A --shared launch writes none: the run
 # aify-env starts in its place claims and writes its own.
 AIFY_SESSION_CONFIG=""
-if [ "$CLAUDE_AIFY_SHARED" != true ] && [ -n "@@SESSION_MCP_B64@@@@SESSION_HTTP_B64@@" ]; then
+_aify_session_stdio="${AIFY_DECLARED_STDIO_B64:-@@SESSION_MCP_B64@@}"
+if [ "$CLAUDE_AIFY_SHARED" != true ] && [ -n "${_aify_session_stdio}@@SESSION_HTTP_B64@@" ]; then
   # THE CHILD'S STATUS IS SAID: a writer that died without a word (killed under load) read as an install problem.
   _aify_status=0
-  AIFY_SESSION_CONFIG="$(AIFY_SESSION_STDIO_B64="@@SESSION_MCP_B64@@" AIFY_SESSION_HTTP_B64="@@SESSION_HTTP_B64@@" AIFY_SESSION_STRICT="${AIFY_CLAUDE_STRICT_MCP:-0}" \
+  AIFY_SESSION_CONFIG="$(AIFY_SESSION_STDIO_B64="$_aify_session_stdio" AIFY_SESSION_HTTP_B64="@@SESSION_HTTP_B64@@" AIFY_SESSION_STRICT="${AIFY_CLAUDE_STRICT_MCP:-0}" \
       AIFY_SESSION_ENDPOINT="$HARNESS_ENDPOINT" AIFY_SESSION_LAUNCHER_PID="$(aify_lease_pid "$$")" AIFY_AGENT_ID="$CLAUDE_AIFY_AGENT_ID" \
       node "$AIFY_WRAPPER_DIR_FWD/bin/aify-session-mcp.mjs")" || _aify_status=$?
   if [ "$_aify_status" -ne 0 ]; then
