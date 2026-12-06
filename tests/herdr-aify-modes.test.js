@@ -24,8 +24,28 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
-import { flagForSubcommand, modeFor } from "../bin/herdr-aify.mjs";
+import { flagForSubcommand, modeFor, run } from "../bin/herdr-aify.mjs";
+import { instancePaths, unixSocketPathMax } from "../lib/herdr-instance.mjs";
 import { HerdrAifyInstance } from "../lib/herdr-supervisor.mjs";
+
+test("dedicated launch rejects the longer real socket before taking a start claim", { skip: process.platform === "win32" }, async (t) => {
+  const parent = fs.mkdtempSync("/tmp/s37-");
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const invocation = randomUUID();
+  const sample = path.join(parent, "x", "invocations", invocation, "herdr-tui.sock");
+  const profileRoot = path.join(parent, "x".repeat(unixSocketPathMax() - Buffer.byteLength(sample) + 2));
+  assert.equal(Buffer.byteLength(path.join(profileRoot, "invocations", invocation, "herdr-tui.sock")), unixSocketPathMax() + 1);
+  assert.doesNotThrow(() => instancePaths({ profileRoot, invocation }), "control: the context sockets still fit");
+  let constructed = false;
+  const status = await run({ profileRoot, withEnv: true, attaching: false,
+    env: { HERDR_BIN_PATH: path.join(parent, "owned-herdr-not-for-execution") },
+    makeInstance() { constructed = true; throw new Error("must not construct"); },
+    cli() { throw new Error("must not call Herdr"); },
+  }).catch(error => error.message);
+  assert.deepEqual({ status, constructed, root: fs.existsSync(profileRoot),
+    claim: fs.existsSync(path.join(profileRoot, "env-starting.lock")) },
+  { status: 1, constructed: false, root: false, claim: false });
+});
 
 test("the verbs herdr itself uses are ANSWERED, not refused", () => {
   // MEASURED 2026-09-16, on this host: the operator ran `herdr server stop` against a running aify

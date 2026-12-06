@@ -25,12 +25,14 @@ import { pathToFileURL } from "node:url";
 import {
   CONTEXT_VERSION,
   EMPTY_SERVICE_REGISTRY,
+  assertSocketPathLengths,
   buildInstanceContext,
   dedicatedDaemonEnv,
   instancePaths,
   unixSocketPathMax,
   writeInstanceContext,
 } from "../lib/herdr-instance.mjs";
+import { profilePaths } from "../lib/herdr-profile.mjs";
 
 const { root: ENV_REPO, skip: sourceSkip } = checkoutSource({ variable: "AIFY_ENV_REPO", files: ["lib/instance-context.mjs"] });
 
@@ -70,21 +72,45 @@ test("windows endpoints are named pipes, and the names carry the invocation", ()
   assert.equal(paths.herdrApiEndpoint, `\\\\.\\pipe\\aify-herdr-api-${invocation}`);
 });
 
-test("a profile root too deep for a Unix socket is refused by name, not left to fail as EADDRINUSE", () => {
-  // Measured on Linux: a 119-byte owner endpoint bound a truncated path and `listen` answered
-  // EADDRINUSE, naming a cause that did not exist. The limit is the platform's, so both are driven.
+const rootWithSocketBytes = (leaf, invocation, bytes) => {
   const base = path.parse(process.cwd()).root;
+  const overhead = Buffer.byteLength(path.join(base, "x", "invocations", invocation, leaf)) - 1;
+  const padding = bytes - overhead;
+  return path.join(base, "é".repeat(Math.floor(padding / 2)) + "x".repeat(padding % 2));
+};
+
+for (const [platform, max] of [["linux", 107], ["darwin", 103]]) {
+  test(`${platform}: both derived context socket names fit exactly, and an extra UTF-8 byte is refused by name`, () => {
+    const invocation = randomUUID();
+    assert.equal(unixSocketPathMax(platform), max);
+    const make = bytes => instancePaths({ profileRoot: rootWithSocketBytes("owner.sock", invocation, bytes), invocation, platform });
+    const paths = make(max);
+    assert.equal(Buffer.byteLength(paths.ownerEndpoint), max);
+    assert.equal(Buffer.byteLength(paths.herdrApiEndpoint), max);
+    assert.ok(paths.ownerEndpoint.length < max, "UTF-8 bytes must differ from character count");
+    assert.throws(() => make(max + 1), error => /ownerEndpoint.*herdrApiEndpoint.*shorter profile root/.test(error.message));
+    const pair = { ownerEndpoint: paths.ownerEndpoint, herdrApiEndpoint: paths.herdrApiEndpoint };
+    const over = { ownerEndpoint: `${paths.ownerEndpoint}x`, herdrApiEndpoint: `${paths.herdrApiEndpoint}x` };
+    for (const [name, endpoint] of Object.entries(over)) {
+      assert.throws(() => assertSocketPathLengths({ ...pair, [name]: endpoint }, platform),
+        error => error.message.includes(`${name} (`) && !Object.keys(over).some(other => other !== name && error.message.includes(`${other} (`)));
+    }
+  });
+
+  test(`${platform}: the actual dedicated Herdr server socket has its own exact byte boundary`, () => {
+    const invocation = randomUUID();
+    const options = bytes => ({ profileRoot: rootWithSocketBytes("herdr-tui.sock", invocation, bytes), invocation, platform });
+    assert.equal(Buffer.byteLength(profilePaths(options(max)).socketPath), max);
+    assert.doesNotThrow(() => instancePaths(options(max + 1)), "the shorter context endpoints still fit");
+    assert.throws(() => profilePaths(options(max + 1)), /herdr-tui\.sock.*shorter profile root/);
+  });
+}
+
+test("the Unix path guard does not change Windows pipes or its Herdr filesystem socket", () => {
+  const profileRoot = path.join(path.parse(process.cwd()).root, "d".repeat(200));
   const invocation = randomUUID();
-  for (const platform of ["linux", "darwin"]) {
-    const deep = path.join(base, "d".repeat(unixSocketPathMax(platform)));
-    assert.throws(() => instancePaths({ profileRoot: deep, invocation, platform }), /too deep for a socket/);
-    // CONTROL: a root that fits is accepted, so the refusal is about length and nothing else.
-    const fits = instancePaths({ profileRoot: path.join(base, "p"), invocation, platform });
-    assert.ok(Buffer.byteLength(fits.ownerEndpoint) <= unixSocketPathMax(platform));
-  }
-  // Windows endpoints are named pipes, which this limit does not govern.
-  const deep = path.join(base, "d".repeat(200));
-  assert.doesNotThrow(() => instancePaths({ profileRoot: deep, invocation, platform: "win32" }));
+  assert.doesNotThrow(() => instancePaths({ profileRoot, invocation, platform: "win32" }));
+  assert.doesNotThrow(() => profilePaths({ profileRoot, invocation, platform: "win32" }));
 });
 
 test("an invocation that is not a v4 uuid, and a relative root, are refused", () => {

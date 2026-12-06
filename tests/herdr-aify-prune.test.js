@@ -14,16 +14,16 @@
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
 import { invocationsOnDisk, prunePlan, pruneInvocations } from "../lib/herdr-records.mjs";
+import { socketProfileRoot } from "./herdr-socket-fixture.mjs";
 
 /** A profile root holding the invocations named, each with the receipts of a finished launch. */
 function profileWith(invocations, { spent = true } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aify-herdr-prune-"));
+  const root = socketProfileRoot();
   for (const invocation of invocations) {
     const dir = path.join(root, "invocations", invocation);
     fs.mkdirSync(dir, { recursive: true });

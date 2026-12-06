@@ -27,11 +27,12 @@ import { test } from "node:test";
 
 import { profilePaths, residentPaths } from "../lib/herdr-profile.mjs";
 import { ensureResident, residentIsServing, serverEnvFor } from "../lib/herdr-resident.mjs";
+import { socketProfileRoot } from "./herdr-socket-fixture.mjs";
 
 const root = () => fs.mkdtempSync(path.join(os.tmpdir(), "aify-herdr-resident-"));
 
 test("THE DEFECT: every plain launch uses ONE profile, so there is a session to come back to", () => {
-  const profileRoot = root();
+  const profileRoot = socketProfileRoot();
   const first = residentPaths({ profileRoot });
   const second = residentPaths({ profileRoot });
   assert.deepEqual({ ...first }, { ...second }, "two launches got two profiles, so neither restores the other");

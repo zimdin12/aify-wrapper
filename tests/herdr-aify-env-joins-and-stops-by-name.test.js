@@ -18,6 +18,7 @@ import { stopRecorded, stopTarget } from "../lib/herdr-stop.mjs";
 import { claimStart, probeOwner, profileOwnerState, writeProfileOwner } from "../lib/herdr-owner.mjs";
 import { buildInstanceContext } from "../lib/herdr-instance.mjs";
 import { profilePaths, residentPaths } from "../lib/herdr-profile.mjs";
+import { socketProfileRoot } from "./herdr-socket-fixture.mjs";
 
 const SEALED_ENV = Object.freeze({ HERDR_BIN_PATH: "herdr-this-test-never-runs" });
 
@@ -49,8 +50,7 @@ test("A BARE --stop IS THE RESIDENT'S; only `env --stop` reaches the env instanc
 });
 
 function recorded() {
-  // Short, because a run binds real sockets under this root (see herdr-aify-attaches-a-tui).
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   const invocation = randomUUID();
   // A pointer whose owner endpoint answers nothing: the launcher that wrote it has detached and gone.
   writeProfileOwner(profileRoot, { invocation, ownerEndpoint: path.join(profileRoot, "gone.sock"), pid: 1 });
@@ -202,7 +202,7 @@ test("A SERVER THAT TAKES A MOMENT TO EXIT is waited for: confirmed gone, and on
 test("TWO LAUNCHES AT ONCE on an empty profile start ONE instance; the other is refused, not started", async () => {
   // Review of 0.8.6: both read "nothing recorded" before either wrote the pointer, so both started, and the one the
   // pointer did not name could never be joined or stopped again.
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   const events = [];
   const launch = () => run({
     profileRoot, env: SEALED_ENV, attaching: false, withEnv: true, onSignal: () => {},
@@ -245,7 +245,7 @@ async function until(condition) {
 }
 
 test("A SIGNAL BEFORE THE INSTANCE IS UP takes the half-started instance down with the launcher", async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   const events = [];
   let signal;
   let exited;
@@ -278,7 +278,7 @@ test("A SIGNAL BEFORE THE INSTANCE IS UP takes the half-started instance down wi
 });
 
 test("A SIGNAL ONCE IT IS UP DETACHES, as leaving the session does: nothing stopped, the instance still recorded", async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   const events = [];
   const made = [];
   let signal;
@@ -309,7 +309,7 @@ test("A POINTER THAT CANNOT BE WRITTEN fails the launch and frees the start lock
   // Review of 0.8.6: the throw left the owner listening (so the launcher never exited) and the lock held, so every
   // other `herdr-aify env` on the host was refused until that process was killed. This file finishing at all is the
   // owner's half: an endpoint left listening keeps the test process alive.
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   fs.mkdirSync(path.join(profileRoot, "owner.json"));
   const events = [];
   const made = [];
@@ -326,7 +326,7 @@ test("A POINTER THAT CANNOT BE WRITTEN fails the launch and frees the start lock
 });
 
 test("A START THAT THROWS is torn down like a failed one: nothing left running, the lock free", async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   const events = [];
   const code = await run({
     profileRoot, env: SEALED_ENV, attaching: false, withEnv: true, onSignal: () => {},
@@ -495,7 +495,7 @@ test("A TEARDOWN THAT CANNOT CONFIRM THE SERVER GONE keeps it recorded, so the n
     ["could not tell", { everServed: true, confirmedGone: false, goneUnknown: true }],
     ["teardown threw", new Error("stop failed")],
   ]) {
-    const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+    const profileRoot = socketProfileRoot();
     const events = [];
     const made = [];
     const code = await run({
@@ -517,7 +517,7 @@ test("A TEARDOWN THAT CANNOT CONFIRM THE SERVER GONE keeps it recorded, so the n
 });
 
 test("CONTROL: a teardown that confirms the server gone forgets it", async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   const made = [];
   const code = await run({
     profileRoot, env: SEALED_ENV, attaching: false, withEnv: true, onSignal: () => {},
@@ -529,7 +529,7 @@ test("CONTROL: a teardown that confirms the server gone forgets it", async () =>
 });
 
 test("A SIGNAL BEFORE THE INSTANCE IS UP whose teardown cannot confirm the server gone keeps it recorded", async () => {
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "aj-"));
+  const profileRoot = socketProfileRoot();
   const events = [];
   const made = [];
   let signal;

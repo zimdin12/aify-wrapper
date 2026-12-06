@@ -26,6 +26,7 @@ import { test } from "node:test";
 import { shouldAttach } from "../bin/herdr-aify.mjs";
 import { HerdrAifyInstance } from "../lib/herdr-supervisor.mjs";
 import { buildInstanceContext } from "../lib/herdr-instance.mjs";
+import { socketProfileRoot } from "./herdr-socket-fixture.mjs";
 
 // SEALED FROM THE HOST'S HERDR. With an empty env, `run` searched this machine for a real herdr binary and
 // returned 1 before the behaviour under test wherever none was installed -- every Linux host without Herdr.
@@ -134,10 +135,7 @@ test("THE CALL SITE: a run with a terminal ATTACHES, and leaving the session DET
   // isolation says nothing about whether `run` ever calls it -- and it did not, for the feature's
   // entire life, while every phase reported ok and the suite was green.
   const { run } = await import("../bin/herdr-aify.mjs");
-  // A SHORT PREFIX, because this run binds real Unix sockets under the root. `npm test` already nests the
-  // temp dir one level deep, and "aify-herdr-callsite-" took the owner socket to 119 bytes on Linux,
-  // past the 107 a socket path can hold -- the run then died before it started, which read as "never attached".
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ah-"));
+  const profileRoot = socketProfileRoot();
   const invocation = randomUUID();
   const events = [];
   let endSession = null;
@@ -179,7 +177,7 @@ test("THE CALL SITE: a run with a terminal ATTACHES, and leaving the session DET
 
 test("THE SERVER GOING AWAY still ends an attached run with a teardown", { timeout: 15000 }, async () => {
   const { run } = await import("../bin/herdr-aify.mjs");
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ah-"));
+  const profileRoot = socketProfileRoot();
   const invocation = randomUUID();
   const events = [];
   let serverGone = null;
@@ -206,8 +204,7 @@ test("NEGATIVE CONTROL: with no terminal the same run starts no TUI, and leaves 
   // Without this, a run that attached unconditionally would pass the test above -- and would spray a
   // TUI into whatever pipe a scripted caller was reading.
   const { run } = await import("../bin/herdr-aify.mjs");
-  // Short for the same reason as the call-site test above: real Unix sockets are bound under this root.
-  const profileRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ah-"));
+  const profileRoot = socketProfileRoot();
   const invocation = randomUUID();
   const events = [];
   let stopServer = null;

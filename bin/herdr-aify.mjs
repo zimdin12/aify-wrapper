@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { isMainModule } from "../lib/main-module.mjs";
 import { herdr, serverAnswer } from "../lib/herdr-cli.mjs";
 import { resolveHerdrBinary } from "../lib/herdr-binary.mjs";
+import { instancePaths } from "../lib/herdr-instance.mjs";
 import { herdrServerEnv, profilePaths, residentPaths } from "../lib/herdr-profile.mjs";
 import { ensureResident, serverEnvFor } from "../lib/herdr-resident.mjs";
 import { HerdrOwner, claimStart, clearProfileOwner, profileOwnerState, writeProfileOwner } from "../lib/herdr-owner.mjs";
@@ -349,6 +350,16 @@ async function run({
     return 1;
   }
 
+  const invocation = randomUUID();
+  // Check all derived sockets before the start claim can create the profile root or its lock.
+  try {
+    instancePaths({ profileRoot, invocation });
+    profilePaths({ profileRoot, invocation });
+  } catch (error) {
+    process.stderr.write(`herdr-aify: ${error.message}; nothing was started.\n`);
+    return 1;
+  }
+
   // A SECOND LAUNCH NEVER STARTS A SECOND INSTANCE. Two dedicated Herdrs mean two dedicated aify-envs, and the
   // later one supersedes the earlier and reaps its workers. The recorded instance is asked through its OWN
   // socket, because its launcher is gone once the operator has detached (see `incumbentAction`). Decided and
@@ -386,7 +397,6 @@ async function run({
     return 3;
   }
 
-  const invocation = randomUUID();
   const instance = makeInstance({ profileRoot, invocation });
 
   // THE OWNER LISTENS BEFORE THE DAEMON EXISTS. aify-env refuses to start a dedicated instance until

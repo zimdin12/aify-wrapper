@@ -18,6 +18,7 @@ import { test } from "node:test";
 
 import { installPlugin, parseArgs } from "../bin/aify-herdr-pane.mjs";
 import { defaultProfileRoot, invocationStatus, invocationsOnDisk } from "../lib/herdr-records.mjs";
+import { socketProfileRoot } from "./herdr-socket-fixture.mjs";
 
 test("the wrapper's own argv is taken verbatim from after the separator", () => {
   // It is replayed by a restore, so anything this parser 'understood' would be a way for the replayed
@@ -66,7 +67,7 @@ test("a host that has never run the command reports nothing rather than failing"
 
 /** A profile holding two spent invocations, and the socket answer `--status` will be given for the current one. */
 async function statusWith(current, result) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "aify-herdr-current-"));
+  const root = socketProfileRoot();
   const ids = ["33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"];
   for (const id of ids) {
     fs.mkdirSync(path.join(root, "invocations", id), { recursive: true });
