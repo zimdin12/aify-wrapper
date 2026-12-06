@@ -168,6 +168,43 @@ test("RE-RENDER: a recorded launcher is re-rendered for the new registry after a
   }
 });
 
+for (const drop of [false, true]) {
+  test(`RE-RENDER: ${drop ? "dropping keyEnv withholds retired and current names" : "an ordinary connect keeps the renderer environment"}`, async () => {
+    const host = makeHost();
+    seed(host, {
+      "aify-comms": { endpoint: "http://old", keyEnv: [" retired_Key "] },
+      other: { endpoint: "http://other", keyEnv: ["Current_KEY"] },
+    });
+    const launcher = renderLauncher(host, "claude-aify", "claude-aify.sh.in");
+    const capture = path.join(host.home, "render-capture.txt");
+    const startup = path.join(host.home, "render-startup.sh");
+    // The real Bash child sources the renderer. Record just the controlled inputs once, at child entry.
+    fs.writeFileSync(startup, `case "$0" in
+      */aify-render-frame.sh)
+        printf '%s|%s|%s|%s\\n' "\${0##*/}" "\${RETIRED_KEY-unset}" "\${current_key-unset}" "\${KEPT_VALUE-unset}" >> "$RENDER_CAPTURE"
+        ;;
+    esac\n`);
+    const { keyEnv, ...fixed } = commsSpec(host).fixed;
+    const spec = commsSpec(host, { fixed });
+    const service = await startService({ spec });
+    try {
+      const run = await runConnect(host, ["aify-comms", service.url, "--key-file", host.keyFile(KEY),
+        ...approvals(spec), ...(drop ? ["--drop", "keyEnv"] : [])], { env: {
+        BASH_ENV: startup.split(path.sep).join("/"), RENDER_CAPTURE: capture.split(path.sep).join("/"),
+        RETIRED_KEY: "retired-sentinel-value", current_key: "current-sentinel-value", KEPT_VALUE: "unrelated-sentinel-value",
+      } });
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /launcher claude-aify: re-rendered/);
+      const inputs = drop ? "unset|unset" : "retired-sentinel-value|current-sentinel-value";
+      assert.equal(fs.readFileSync(capture, "utf8").trimEnd(), `aify-render-frame.sh|${inputs}|unrelated-sentinel-value`);
+      const files = [launcher, ...fs.readdirSync(recordDirFor(host.registry)).map(file => path.join(recordDirFor(host.registry), file))];
+      for (const file of files) assert.doesNotMatch(fs.readFileSync(file, "utf8"), /(?:retired|current)-sentinel-value/);
+    } finally {
+      await service.close();
+    }
+  });
+}
+
 test("AN ALIAS GOES WITH ITS LAUNCHER: re-rendered as a copy of it, or reported stale with one that was not", () => {
   // install.sh records pi-aify and copies it to omp-aify (wrappers/aliases); a re-render that left the copy behind kept
   // the old registry baked into omp-aify (review of d714b83).
