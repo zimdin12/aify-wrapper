@@ -112,8 +112,11 @@ export HARNESS_REGISTRY_FINGERPRINT="$HARNESS_REGISTRY_FINGERPRINT"
 # process reap. A configuration rejected after that point would be rejected by a wrapper that had
 # already changed the machine.
 HARNESS_WRAPPER_RUNTIME="hermes"
-HARNESS_ENDPOINT="${HARNESS_ENDPOINT-${AIFY_SERVER_URL:-${AIFY_COMMS_URL:-@@ENDPOINT@@}}}"
 . "$AIFY_WRAPPER_DIR_FWD/bin/aify-input-boundary.sh" || exit 78
+if [ -n "@@ENDPOINT_OVERRIDE_FRAME@@" ]; then
+  aify_resolve_endpoint_override hermes "@@ENDPOINT_OVERRIDE_FRAME@@" "@@ENDPOINT@@" || exit 78
+fi
+HARNESS_ENDPOINT="${HARNESS_ENDPOINT-${AIFY_SERVER_URL:-${AIFY_COMMS_URL:-@@ENDPOINT@@}}}"
 aify_json_scalar_safe HARNESS_ENDPOINT "$HARNESS_ENDPOINT" || exit 78
 aify_json_scalar_safe AIFY_WRAPPER_DIR_FWD "$AIFY_WRAPPER_DIR_FWD" || exit 78
 aify_json_scalar_safe AIFY_BRIDGE_DIR_FWD "$AIFY_BRIDGE_DIR_FWD" || exit 78

@@ -60,6 +60,7 @@ the launcher stale rather than leaving you to notice.
 | `services` | yes | Object keyed by service name. |
 | `<service>.endpoint` | yes | Where the service is reachable. |
 | `<service>.endpointEnv` | no | The environment variable names **this service's own code reads** to find its endpoint. |
+| `<service>.endpointOverrideEnv` | no | Ordered alias lists by `default` and optional `hermes`. A set `HARNESS_ENDPOINT` wins, including empty. Otherwise the first nonempty declared alias wins, then the baked endpoint. Absent keeps the launcher’s legacy order; an empty list disables alias lookup. Alias names may not also be declared as credential names. This does not change `endpointEnv` bindings or move a Hermes HTTP tools entry. |
 | `<service>.keyEnv` | no | Credential environment names read by the wrapper's MCP configuration and by aify-env. The parser takes an array of nonblank strings, trims each name, and defaults to `[]`. A nonempty list with `sessionInject.mcp: true` is refused. |
 | `<service>.credentialRef` | no | Saved credential basename, not a key or a path. The wrapper's launch helpers and aify-env resolve it when needed. Absent, `null` or `""` means no reference. Otherwise the parser trims the string and requires 1–64 ASCII letters, digits, dots, underscores or hyphens, not starting with a dot. A basename (including a nested state-feed reference) cannot be shared across services, even in a different case. |
 | `<service>.mcp` | no | MCP servers this service contributes to a runtime. Each needs `name` and `command`; `args` optional. |

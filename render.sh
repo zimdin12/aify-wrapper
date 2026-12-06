@@ -21,6 +21,7 @@ REGISTRY_FINGERPRINT recomputed
 STRICT_EXTRA_MCP_B64 recomputed
 SESSION_MCP_B64 recomputed
 SESSION_HTTP_B64 recomputed
+ENDPOINT_OVERRIDE_FRAME recomputed
 SESSION_MCP_CODEX_B64 client-specific
 MCP_TRANSPORT service-override
 # AIFY_REGISTRY_PAIR_CATEGORIES_END
@@ -119,6 +120,9 @@ for pair in "$@"; do
   value="${value//\\/\\\\}"
   text="${text//@@${key}@@/$value}"
 done
+
+# Direct legacy render callers don't pass registry alias data. Only this optional pair defaults.
+text="${text//@@ENDPOINT_OVERRIDE_FRAME@@/}"
 
 # A placeholder the host did not supply would reach the launcher as literal `@@NAME@@` and fail at
 # launch, long after the install reported success. Refuse here instead.

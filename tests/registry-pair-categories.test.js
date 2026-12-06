@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process';import {test} from 'node:test';
 import {sealedPath} from './sealed-path.mjs';
 const ROOT=path.resolve(import.meta.dirname,'..');
 const BEGIN='# AIFY_REGISTRY_PAIR_CATEGORIES_BEGIN',END='# AIFY_REGISTRY_PAIR_CATEGORIES_END';
-const expected={recomputed:['REGISTRY_FINGERPRINT','STRICT_EXTRA_MCP_B64','SESSION_MCP_B64','SESSION_HTTP_B64'],clientSpecific:['SESSION_MCP_CODEX_B64'],serviceOverride:['MCP_TRANSPORT']};
+const expected={recomputed:['REGISTRY_FINGERPRINT','STRICT_EXTRA_MCP_B64','SESSION_MCP_B64','SESSION_HTTP_B64','ENDPOINT_OVERRIDE_FRAME'],clientSpecific:['SESSION_MCP_CODEX_B64'],serviceOverride:['MCP_TRANSPORT']};
 const source=rows=>['# ordinary surrounding source',BEGIN,...rows,END,'# unrelated tail'].join('\n');
 const healthy=source(['ONE recomputed','TWO client-specific','THREE service-override']);
 const healthyExpected={recomputed:['ONE'],clientSpecific:['TWO'],serviceOverride:['THREE']};

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {spawnSync} from 'node:child_process';import {test} from 'node:test';import {createHash} from 'node:crypto';import {sealedPath} from './sealed-path.mjs';
 const ROOT=path.resolve(import.meta.dirname,'..'),posix=value=>value.replaceAll('\\','/');
-const required=['REGISTRY_FINGERPRINT','STRICT_EXTRA_MCP_B64','SESSION_MCP_B64','SESSION_HTTP_B64'];
+const required=['REGISTRY_FINGERPRINT','STRICT_EXTRA_MCP_B64','SESSION_MCP_B64','SESSION_HTTP_B64','ENDPOINT_OVERRIDE_FRAME'];
 const snapshot=folder=>Object.fromEntries(fs.readdirSync(folder).sort().map(file=>[file,createHash('sha256').update(fs.readFileSync(path.join(folder,file))).digest('hex')]));
 function fixture(t,missing){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'missing-registry-pair-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -10,7 +10,7 @@ function fixture(t,missing){
  for(const folder of [out,home,bin,records])fs.mkdirSync(folder,{recursive:true});
  fs.writeFileSync(path.join(out,'claude-aify'),'owned existing launcher');fs.writeFileSync(path.join(records,'previous.args'),'owned existing record');
  fs.writeFileSync(path.join(bin,'node'),`#!/bin/bash\nif [ "\${1:-}" = --owned-positive ]; then printf owned-reader; exit 0; fi\ncase "$1" in */checkout-env-pin.mjs) exec "${posix(process.execPath)}" "$@" ;; esac\nprintf "%s\\n" "$*" >> "$PAIR_READER_CALLS"\nprintf "%s\\n" "$PAIR_READER_OUTPUT"\n`,{mode:0o755});
- const seal=sealedPath([]),calls=path.join(dir,'calls'),values={REGISTRY_FINGERPRINT:'a'.repeat(64),STRICT_EXTRA_MCP_B64:'',SESSION_MCP_B64:'',SESSION_HTTP_B64:''};
+ const seal=sealedPath([]),calls=path.join(dir,'calls'),values={REGISTRY_FINGERPRINT:'a'.repeat(64),STRICT_EXTRA_MCP_B64:'',SESSION_MCP_B64:'',SESSION_HTTP_B64:'',ENDPOINT_OVERRIDE_FRAME:''};
  const env={...process.env,HOME:home,USERPROFILE:home,APPDATA:path.join(home,'AppData/Roaming'),LOCALAPPDATA:path.join(home,'AppData/Local'),PATH:bin+path.delimiter+seal.PATH,PAIR_READER_CALLS:posix(calls),PAIR_READER_OUTPUT:Object.entries(values).filter(([name])=>name!==missing).map(([name,value])=>name+'='+value).join('\n')};
  // Poison every required inherited value: a missing successful output cannot be repaired from the caller's env.
  for(const name of required)env[name]='must-not-be-inherited';
