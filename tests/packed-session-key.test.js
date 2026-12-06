@@ -13,8 +13,9 @@ import { packCandidate, sha256 } from "../scripts/pack-wrapper-candidate.mjs";
 import { makePrivate, ownerEnv } from "./private-credential.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-// aify-comms 5402e292571a324e8ed721120c27846dea84d235:mcp/stdio/tests/fixtures/session-key-v1.json
-const CONTRACT = "192fc56b9b6603b936d164ff09fbdacdf2e10fbdaf2d11a466f0bbbdce5159dc";
+// aify-comms mcp/stdio/tests/fixtures/session-key-v1.json, Git blob 1ebd0bb490992a15d84e1ad52e172275d21b3f89.
+const CONTRACT = "a9d63f4c8e875d6b1aeb1f5c085d3e3bed47278f749e7b85754791d060c2d469";
+const recorded = JSON.parse(fs.readFileSync(new URL("./fixtures/services-written-by-aify-comms.json", import.meta.url), "utf8"));
 const WIN = process.platform === "win32";
 const json = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const SAMPLER = "fixture-other-service";
@@ -109,7 +110,8 @@ function builtConfig(home, wrapper, fixture, registered, other, requested, item)
   const { registration, store } = fixture;
   const registry = path.join(home, "services.json");
   fs.writeFileSync(registry, JSON.stringify({ version: 1, services: {
-    [registration.name]: { ...registration.fixed, endpoint: registered, credentialRef: store.credentialRef },
+    [registration.name]: { ...registration.fixed, mcp: recorded.services[registration.name].mcp,
+      endpoint: registered, credentialRef: store.credentialRef },
     [SAMPLER]: { endpoint: other, mcpTransport: "http", sessionInject: { mcp: true }, credentialRef: "other.key" },
   } }));
   putCredential(home, store.credentialRef, item.custody, item.bytes ?? store.bytes);

@@ -16,7 +16,12 @@ const credentialSets = (host) => host.calls().filter((argv) => argv[0] === "cred
 
 test("CONTROL: comms connects, and the registry is byte-equal to what comms' installer writes, with an absolute node", async () => {
   const host = makeHost();
-  const spec = commsSpec(host);
+  const { endpoint, mcp, ...fixed } = JSON.parse(fixture).services["aify-comms"];
+  assert.ok(fixed.channel && mcp.some(row => row.name === fixed.channel.server));
+  const plugin = "claude-channel-plugin.mjs";
+  fs.writeFileSync(path.join(host.root, plugin), "// the plugin channel entry\n");
+  const spec = commsSpec(host, { fixed }, manifestFor(host, ["server.js", "claude-channel.js", plugin, "tests/a.test.js"]));
+  spec.artifacts[0].entries.push(plugin);
   const service = await startService({ spec });
   try {
     const run = await runConnect(host, ["aify-comms", service.url, "--key-file", host.keyFile(KEY), ...approvals(spec)]);
