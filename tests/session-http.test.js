@@ -30,7 +30,7 @@ import { sessionCodexWords } from "../lib/session-codex.mjs";
 import { sessionHermesEntries } from "../lib/session-hermes.mjs";
 import {
   MCP_HTTP_PATH, MCP_HTTP_HEADERS,
-  claudeHttpServers, hermesHttpEntries, sessionEndpoint, sessionHttpBase64, sessionHttpFromBase64, sessionHttpServices,
+  claudeHttpServers, hermesHttpEntries, sessionEndpoint, sessionHermesHttpServices, sessionHttpBase64, sessionHttpFromBase64, sessionHttpServices,
 } from "../lib/session-http.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -142,6 +142,29 @@ test("Hermes' entry names only variables hermes-aify sets, writes the machine id
   assert.equal("X-API-Key" in keyless.entries[0].value.headers, false);
   const expanding = hermesHttpEntries(registryWith(HTTP), { machineId: "win32:host-a", keys: { "aify-dashboard": "a${HOME}b" } });
   assert.equal(expanding.ok, false);
+});
+
+test("a service-owned Hermes HTTP entry is excluded before credential lookup or generic rendering", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-http-owner-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "services.json");
+  const own = { ...COMMS, sessionInject: { mcp: true }, mcpTransport: "http", credentialRef: "owned.key",
+    httpEntryOwner: { hermes: "service" } };
+  const input = JSON.stringify(raw(HTTP, own));
+  fs.writeFileSync(file, input);
+  const parsed = parseRegistry(input);
+  assert.equal(parsed.ok, true, JSON.stringify(parsed.errors));
+  assert.deepEqual(sessionHttpServices(parsed.registry).map(service => service.name), ["aify-comms", "aify-dashboard"], "the owner opt-out is Hermes-only");
+  assert.deepEqual(sessionHermesHttpServices(parsed.registry).map(service => service.name), ["aify-dashboard"]);
+  const run = spawnSync(process.execPath, [HERMES_CLI, "--check", file], {
+    env: { ...ownerEnv(), HOME: dir, USERPROFILE: dir }, encoding: "utf8", timeout: 5000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stderr, /aify-dashboard: no key found/, "control: missing credentials reach the resolver diagnostic");
+  assert.doesNotMatch(run.stderr, /aify-comms: no key found/, "the service-owned credential must not be resolved");
+  const plans = hermesHttpEntries(parsed.registry, { machineId: "fixture", keys: {} });
+  assert.equal(plans.ok, true);
+  assert.deepEqual(plans.entries.map(entry => entry.name), ["aify-dashboard"]);
 });
 
 test("the installer bakes the HTTP list, with its own service only when it names it", () => {
