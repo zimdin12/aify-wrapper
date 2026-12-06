@@ -2,6 +2,7 @@
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';import {fileURLToPath,pathToFileURL} from 'node:url';import {test} from 'node:test';
 import {checkoutSource} from './sibling-checkouts.mjs';
+import {validLinuxBootId,validLinuxPidScope} from '../lib/linux-process-token.mjs';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const {root:source}=checkoutSource({variable:process.env.AIFY_ENV_SCHEMA_REPO!==undefined?'AIFY_ENV_SCHEMA_REPO':'AIFY_ENV_REPO',files:['lib/linux-process-token.mjs','tests/fixtures/process-identity-v1.json'],required:true});
 const shared=JSON.parse(fs.readFileSync(path.join(source,'tests/fixtures/process-identity-v1.json'),'utf8'));
@@ -17,6 +18,19 @@ function write(t,{stat=shared.procStat,boot=shared.token.bootId,pid=shared.token
 }
 test('the Linux token leaf is an exact byte copy of the explicit env contract source',()=>{
  const copy=path.join(ROOT,'lib/linux-process-token.mjs');assert.ok(fs.existsSync(copy),'copied Linux token module missing');assert.deepEqual(fs.readFileSync(copy),fs.readFileSync(path.join(source,'lib/linux-process-token.mjs')));
+});
+test('boot ID validator accepts a lowercase UUID and refuses malformed values',()=>{
+ const boot=shared.token.bootId;
+ assert.equal(validLinuxBootId(boot),true);
+ for(const invalid of [boot.toUpperCase(),boot.slice(1),`${boot} `,null]) {
+  assert.equal(validLinuxBootId(invalid),false,`invalid boot ID: ${JSON.stringify(invalid)}`);
+ }
+});
+test('PID scope validator accepts a native PID namespace and refuses malformed values',()=>{
+ assert.equal(validLinuxPidScope('pid:[4026531836]'),true);
+ for(const invalid of ['net:[4026531836]','pid:[0]','pid:[01]',`pid:[${'1'.repeat(21)}]`,null]) {
+  assert.equal(validLinuxPidScope(invalid),false,`invalid PID scope: ${JSON.stringify(invalid)}`);
+ }
 });
 // The CLI formatter above drives linuxStartTokenFromStat; shared fixture cases pin the copy's remaining format/equality surface.
 for(const specimen of shared.cases)test(`shared identity fixture: ${specimen.name}`,async()=>{
