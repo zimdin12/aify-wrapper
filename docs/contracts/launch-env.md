@@ -12,7 +12,8 @@ set by the host or operator's shell.
 | `AIFY_RUNTIME` | All four | The runtime name. |
 | `AIFY_AGENT_ROLE` | All four | The resolved role. The launcher does not export `AIFY_ROLE`. |
 | `AIFY_SESSION_MODE` | All four | The resolved session mode. |
-| `AIFY_SESSION_HANDLE` | Codex, Hermes, Pi; not Claude | Optional runtime session handle. |
+| `AIFY_SESSION_HANDLE` | Codex, Hermes, Pi, and host-bound Claude forks | Optional runtime session handle; a Claude fork exposes the child UUID only. |
+| `AIFY_FORK_FROM_HANDLE` | None | Host-only input to a bound Claude fork. Consumed by the launcher; never exported to the runtime or bridge. |
 | `AIFY_MACHINE_ID` | None | Operator override for the host part of the machine id, by `machineIdFor`'s rule. The launcher does not replace it. |
 
 See [the launcher contract](harness-wrapper.md#host-inputs-and-precedence) for how the launcher resolves its inputs.

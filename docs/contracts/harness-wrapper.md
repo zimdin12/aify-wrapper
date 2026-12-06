@@ -44,6 +44,13 @@ session handles must not be replaced with invented bindings. Explicit resident/m
 inference. A nested launch drops another session's identity/context by the inherited-session rule.
 Services that opt into `turnStart` use the [turn-start request contract](turn-start.md).
 
+A Claude launcher marked `HARNESS_WRAPPER_FORK_SESSION="1"` accepts `AIFY_FORK_FROM_HANDLE` only for a
+bound managed first start. The host supplies the same new native UUID in `AIFY_SESSION_HANDLE` and
+`CLAUDE_SESSION_ID`; the fork source never becomes the agent's handle. The launcher checks the parent
+transcript in its selected profile and workspace, refuses an occupied child or competing selectors,
+and consumes the fork carrier before running setup children or Claude. The host must not reissue it on
+retry or restart. The Wrapper fixture uses a stub runtime; forking a live parent is not yet qualified.
+
 Wrapper-selected bypass is reported separately from final native permissions. The unattended defaults are
 unchanged; `--safe` is not a guarantee about a runtime's own config or an explicitly forwarded bypass argument.
 Codex requires a per-launch app-server capability and a name-only inherited pointer for its TUI/service consumers;

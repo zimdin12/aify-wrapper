@@ -75,10 +75,21 @@ set -- ${AIFY_LEASE_ARGS[@]+"${AIFY_LEASE_ARGS[@]}"}
 # has read whether this command names its agent: a bare launch typed into a pane that inherited another
 # agent's session once started as that agent and replaced it, while a named launch a host composed keeps the
 # mode and role its host gave it.
+# A bound fork must not be silently turned into a fresh launch by inherited-session cleanup.
+if [ -n "${AIFY_FORK_FROM_HANDLE+x}" ] && [ -n "$AIFY_PRIVATE_LAUNCH_READY_TOKEN" ] &&
+   { [ -n "${AIFY_AGENT_LEASE:-}" ] || [ -n "${CLAUDE_CODE_CHILD_SESSION:-}" ]; }; then
+  echo "[claude-aify] Native fork refused: a bound fork cannot inherit a running session." >&2
+  exit 78
+fi
 AIFY_INHERITED_SESSION_SH="@@WRAPPER_DIR@@/bin/aify-inherited-session.sh"
 if [ -r "$AIFY_INHERITED_SESSION_SH" ]; then
   . "$AIFY_INHERITED_SESSION_SH"
   aify_forget_inherited_session "${AIFY_LEASE_NAMED_AGENT:-}"
+fi
+unset _aify_fork_source _aify_forked
+if [ -n "${AIFY_FORK_FROM_HANDLE+x}" ]; then
+  _aify_fork_source="$AIFY_FORK_FROM_HANDLE"; export -n _aify_fork_source
+  unset AIFY_FORK_FROM_HANDLE
 fi
 
 # ── Herdr: what this invocation was, captured before anything consumes it ───
@@ -116,6 +127,7 @@ fi
 HARNESS_WRAPPER_RUNTIME="claude-code"
 HARNESS_WRAPPER_VERSION="@@WRAPPER_VERSION@@"
 HARNESS_WRAPPER_LAUNCH_READY="1"
+HARNESS_WRAPPER_FORK_SESSION="1"
 #| Baked at install, never read at launch: parsing the registry on every start would spend the
 #| MCP discovery budget hermes gives us, and a launcher cannot learn about a service that was
 #| registered after it was written anyway. This is how a holder of the CURRENT registry can
@@ -484,6 +496,13 @@ if [ -r "$AIFY_HERDR_LAUNCH_SH" ]; then aify_herdr_claim_pane; fi
 CLAUDE_PIN_SELECTED=false
 if [ "$CLAUDE_NEW_SESSION" = true ]; then CLAUDE_RESUME_ID=""; unset CLAUDE_SESSION_ID AIFY_SESSION_HANDLE; fi
 _claude_session_reader="$AIFY_WRAPPER_DIR_FWD/bin/aify-claude-session.mjs"
+if [ -n "${_aify_fork_source+x}" ]; then
+  if ! . "$AIFY_WRAPPER_DIR_FWD/bin/aify-claude-fork.sh" || ! aify_prepare_claude_fork "$_aify_fork_source" "$_claude_session_reader"; then
+    echo "[claude-aify] Native fork refused: requires a bound managed first start, an existing local source and an unused child handle." >&2
+    exit "$HARNESS_EXIT_CONFIG"
+  fi
+  unset _aify_fork_source
+fi
 if [ -n "$AIFY_OWN_SERVICE" ] && [ "$CLAUDE_AIFY_AGENT_FROM_ARG" = true ] && [ "$CLAUDE_AIFY_SHARED" != true ]; then
   if [ -f "$_claude_session_reader" ]; then
     _claude_pin="$(node "$_claude_session_reader" select "$AIFY_BRIDGE_DIR_FWD" "$HARNESS_ENDPOINT" "$CLAUDE_AIFY_AGENT_ID" "$CLAUDE_AIFY_AGENT_FROM_ARG" "$CLAUDE_SESSION_SELECTOR" "$CLAUDE_NEW_SESSION" "$CLAUDE_AIFY_SHARED" "${CLAUDE_RESUME_ID:-}")" || _claude_pin=""
@@ -520,7 +539,7 @@ validate_claude_session_id() {
   [ -n "$hit" ]
 }
 
-if [ -n "${CLAUDE_RESUME_ID:-}" ] && ! validate_claude_session_id "$CLAUDE_RESUME_ID"; then
+if [ -z "${_aify_forked:-}" ] && [ -n "${CLAUDE_RESUME_ID:-}" ] && ! validate_claude_session_id "$CLAUDE_RESUME_ID"; then
   echo "[claude-aify] CLAUDE_SESSION_ID '$CLAUDE_RESUME_ID' has no transcript in the selected Claude profile; clearing (claude will create a fresh session)" >&2
   unset CLAUDE_RESUME_ID
   unset CLAUDE_SESSION_ID AIFY_SESSION_HANDLE
@@ -922,7 +941,7 @@ fi
 # dispatch is delivered to a RANDOM sibling, not the console. Reaping by the
 # per-agent resume handle collapses that to one (mirrors hermes kill-prior).
 # Managed-only: resident is the operator's own visible window.
-if [ -n "$AIFY_OWN_SERVICE" ] && [ "$CLAUDE_AIFY_SHARED" != true ] && [ "$AIFY_SESSION_MODE" = "managed" ] && [ -n "${CLAUDE_RESUME_ID:-}" ] && [ -n "${CLAUDE_AIFY_AGENT_ID:-}" ] && [ "${AIFY_LEASE_AGENT:-}" = "$CLAUDE_AIFY_AGENT_ID" ]; then
+if [ -z "${_aify_forked:-}" ] && [ -n "$AIFY_OWN_SERVICE" ] && [ "$CLAUDE_AIFY_SHARED" != true ] && [ "$AIFY_SESSION_MODE" = "managed" ] && [ -n "${CLAUDE_RESUME_ID:-}" ] && [ -n "${CLAUDE_AIFY_AGENT_ID:-}" ] && [ "${AIFY_LEASE_AGENT:-}" = "$CLAUDE_AIFY_AGENT_ID" ]; then
   # AGENT-SCOPED reap (safety, 2026-05-31): pass the agent id so the reaper only
   # kills THIS agent's prior managed claude (verified via the candidate's parent
   # --aify-agent wrapper), never another agent or a resident operator session

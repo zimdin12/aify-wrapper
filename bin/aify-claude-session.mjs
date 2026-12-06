@@ -14,7 +14,11 @@ const FRESH_REASON = {
 if (isMainModule(import.meta.url)) {
   const [mode, ...args] = process.argv.slice(2);
   try {
-    if (mode === "exists") process.exit(new ClaudeTranscripts({ env: process.env, home: os.homedir() }).find(args[0]) ? 0 : 1);
+    if (mode === "exists" || mode === "fork") {
+      const transcripts = new ClaudeTranscripts({ env: process.env, home: os.homedir() });
+      const valid = mode === "exists" ? transcripts.find(args[0]) : args.length === 2 && transcripts.forkable(...args, process.cwd());
+      process.exit(valid ? 0 : 1);
+    }
     if (mode === "select") {
       if (args.length !== 8 || args.slice(3, 7).some(value => value !== "true" && value !== "false")) process.exit(0);
       if (!pinnedResumeEligible({ agentId: args[2], explicit: args[3] === "true", selector: args[4] === "true", fresh: args[5] === "true", shared: args[6] === "true", resumeId: args[7], env: process.env })) process.exit(0);
