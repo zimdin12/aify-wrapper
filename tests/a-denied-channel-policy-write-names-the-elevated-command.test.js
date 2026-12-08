@@ -21,12 +21,19 @@ test('a denied Windows policy write exits 78 with a copyable elevated command', 
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
     mcpServers: { 'aify-comms-channel': { command: 'node', args: [path.join(bridge, 'claude-channel.js')] } },
   }));
+  const registry = path.join(root, 'services.json');
+  const server = 'aify-comms-channel';
+  fs.writeFileSync(registry, JSON.stringify({ version: 1, services: { fixture: {
+    endpoint: 'http://127.0.0.2:1', channel: { server, plugin: 'aify-channel@aify-local' },
+    mcp: [{ name: server, command: 'node', args: [path.join(bridge, 'claude-channel.js')] }],
+  } } }));
+  const serviceArgs = ['--service', 'fixture', '--registry', registry];
   const calls = path.join(root, 'calls.jsonl');
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !['HOME', 'USERPROFILE', 'CLAUDE_CONFIG_DIR', 'ProgramFiles', 'NODE_OPTIONS'].some(name => name.toUpperCase() === key.toUpperCase())));
   Object.assign(env, { HOME: home, USERPROFILE: home, ProgramFiles: path.join(root, 'program-files'), CHANNEL_POLICY_CALLS: calls });
   const run = command => spawnSync(process.execPath,
-    ['--import', PRELOAD, INSTALL, command, '--bridge-dir', path.relative(root, bridge)],
+    ['--import', PRELOAD, INSTALL, command, '--bridge-dir', path.relative(root, bridge), ...serviceArgs],
     { cwd: root, env, encoding: 'utf8', windowsHide: true });
   const readCalls = () => fs.readFileSync(calls, 'utf8').trim().split('\n').map(JSON.parse);
 
@@ -61,5 +68,5 @@ test('a denied Windows policy write exits 78 with a copyable elevated command', 
   const syntax = JSON.parse(parsed.stdout);
   assert.ok(syntax.invalidControlErrors > 0, 'the same parser must reject known invalid syntax');
   assert.equal(syntax.errors, 0, command);
-  assert.deepEqual(syntax.argv, [process.execPath, INSTALL, 'install', '--bridge-dir', bridge]);
+  assert.deepEqual(syntax.argv, [process.execPath, INSTALL, 'install', '--bridge-dir', bridge, ...serviceArgs]);
 });

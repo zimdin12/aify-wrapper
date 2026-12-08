@@ -1,8 +1,8 @@
 #!/bin/bash
 # Install harness wrappers onto this machine.
 #
-#   install.sh --all --endpoint <url> [options]
-#   install.sh --client <claude|codex|hermes|pi> --endpoint <url> [options]
+#   install.sh --all --service <name> --endpoint <url> [options]
+#   install.sh --client <claude|codex|hermes|pi> --service <name> --endpoint <url> [options]
 #
 # A wrapper resolves the runtime CLI, exports an identity environment, points the runtime at an MCP
 # bridge, and execs the runtime with argv forwarded. It speaks the harness contract: six HARNESS_*
@@ -12,11 +12,12 @@
 # Options:
 #   --all                  install a launcher for every harness runtime found on PATH
 #   --client <name>        install one launcher (mutually exclusive with --all)
+#   --service <name>       coordinating service in the registry (required for owned installs)
 #   --endpoint <url>       coordinating service URL baked in as the fallback
 #   --no-own-service       Claude only: use registry tools without a coordinating service
 #   --dest <dir>           where to install (default: ~/.local/bin)
-#   --bridge-dir <dir>     directory holding the MCP bridge (default: ~/.aify-comms/mcp/stdio)
-#   --native-base <dir>    the bridge's install root (default: ~/.aify-comms)
+#   --bridge-dir <dir>     directory holding the MCP bridge (default: <native-base>/mcp/stdio)
+#   --native-base <dir>    the bridge's install root (default: ~/.<service>)
 #   --wrapper-dir <dir>    where launchers find this package's bin/ and lib/ (default: this package)
 #   --host-repo <dir>      host checkout, for hooks that must run from source
 #   --set KEY=VALUE        extra placeholder, repeatable (hermes needs three; see README)
@@ -68,9 +69,8 @@ REGISTRY=""
 # service declares in the registry wins (below). Default stdio: repointing a live fleet is the operator's
 # call, and a launcher rendered today must be byte-identical to one rendered before this existed.
 MCP_TRANSPORT="stdio"
-# WHICH SERVICE these launchers are for. aify-comms by default, which is what every existing install
-# renders -- the point of the default is that this change is invisible to them.
-SERVICE_NAME="aify-comms"
+# An owned launcher names its service explicitly; the registry-only path names none.
+SERVICE_NAME=""
 NO_OWN_SERVICE=0
 OWN_SERVICE_OPTIONS=()
 EXTRAS=()
@@ -80,7 +80,7 @@ need_value() {
   local option="$1"
   if [ $# -ge 2 ]; then
     case "$option" in
-      --client|--endpoint|--mcp-transport) case "$2" in --*|-h) ;; *) return 0 ;; esac ;;
+      --client|--endpoint|--mcp-transport|--service) case "$2" in --*|-h) ;; *) return 0 ;; esac ;;
       *) return 0 ;;
     esac
   fi
@@ -106,8 +106,6 @@ while [ $# -gt 0 ]; do
     --render-only) need_value "$@"; RENDER_ONLY="${2:-}"; shift 2 ;;
     --registry) need_value "$@"; REGISTRY="${2:-}"; shift 2 ;;
     --mcp-transport) need_value "$@"; MCP_TRANSPORT="${2:-}"; shift 2 ;;
-    # The channel name is DERIVED from this rather than taken separately: two names that must agree
-    # are a defect with a delay on it.
     --service) need_value "$@"; SERVICE_NAME="${2:-}"; shift 2 ;;
     -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "install.sh: unknown option '$1'" >&2; exit "$EXIT_CONFIG" ;;
@@ -147,7 +145,7 @@ fi
 
 case "$SERVICE_NAME" in
   "")
-    if [ "$NO_OWN_SERVICE" = 0 ]; then echo "install.sh: --service needs a name" >&2; exit "$EXIT_CONFIG"; fi ;;
+    if [ "$NO_OWN_SERVICE" = 0 ]; then echo 'install.sh: --service is required for an owned launcher; use --no-own-service for registry-only Claude.' >&2; exit "$EXIT_CONFIG"; fi ;;
   # The name lands in a JSON key AND a shell word, so it is held to what both take without quoting
   # games. Refusing costs nothing; the alternative is a launcher that breaks when it is read.
   *[!A-Za-z0-9_-]*)
@@ -346,7 +344,11 @@ REGISTRY_NATIVE="$(node_path "$REGISTRY")"
 . "$HERE/bin/aify-registry-pair-categories.sh" || exit "$EXIT_CONFIG"
 aify_registry_pair_categories_read "$HERE/render.sh" || exit "$EXIT_CONFIG"
 aify_registry_install_pairs_clear
-_pairs="$(node "$REGISTRY_CLI" install-pairs "$REGISTRY_NATIVE" "$SERVICE_NAME" "$MCP_TRANSPORT")" || exit "$EXIT_CONFIG"
+_registry_template=""
+for _client in "${CLIENTS[@]}"; do
+  if [ "$_client" = claude ]; then _registry_template=claude-aify.sh.in; break; fi
+done
+_pairs="$(node "$REGISTRY_CLI" install-pairs "$REGISTRY_NATIVE" "$SERVICE_NAME" "$MCP_TRANSPORT" "$_registry_template")" || exit "$EXIT_CONFIG"
 aify_registry_install_pairs_apply "$_pairs" || exit "$EXIT_CONFIG"
 
 # The same session services for codex, as NUL-terminated `-c` words in base64, built only when a codex

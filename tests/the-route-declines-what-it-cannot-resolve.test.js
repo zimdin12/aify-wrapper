@@ -7,10 +7,16 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 
-import { installChannel } from "../lib/channel-install.mjs";
+import { installChannel as installChannelDeclared } from "../lib/channel-install.mjs";
 import { effectivePolicy, planInstall, policySources, readSource, settingsFromRegExport, withOurChannel } from "../lib/channel-policy.mjs";
-import { CHANNEL_SERVER, decideRoute, PLUGIN_ENTRY, PLUGIN_ID, routeHere, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
-import { routeFor } from "../lib/channel-route-cli.mjs";
+import { decideRoute as decideRouteDeclared, PLUGIN_ENTRY, PLUGIN_ID, routeHere as routeHereDeclared, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+import { namesItsOwnChannels } from "../lib/channel-route-cli.mjs";
+
+const CHANNEL_SERVER = "aify-comms-channel";
+const fixtureChannel = { server: CHANNEL_SERVER, plugin: "aify-channel@aify-local" };
+const installChannel = options => installChannelDeclared({ channel: fixtureChannel, devScript: options?.bridgeDir && path.join(options.bridgeDir, 'claude-channel.js'), ...options });
+const decideRoute = facts => decideRouteDeclared({ channel: fixtureChannel, ...facts });
+const routeHere = facts => routeHereDeclared({ channel: fixtureChannel, ...facts });
 
 const PF = { ProgramFiles: "C:\\PF" };
 const HKCU = "HKCU\\SOFTWARE\\Policies\\ClaudeCode";
@@ -144,35 +150,20 @@ test("S3: a usable provider, or a form this launcher does not read, keeps the de
   assert.equal(decideRoute(devFacts({ command: "node", args: ["~/mcp/claude-channel.js"] })).route, "dev", "nor a ~ path");
 });
 
-test("S3: the caller's own --strict-mcp-config with no usable provider is refused; with one, or unreadable input, dev", () => {
-  const here = () => ({ route: "plugin", reason: "" });
-  const files = { "/cfg/ok.json": JSON.stringify({ mcpServers: { [CHANNEL_SERVER]: { command: "node", args: [at(USER_SCOPE_ENTRY)] } } }), [at(USER_SCOPE_ENTRY)]: GATED };
-  const readFile = (f) => { if (f in files) return files[f]; return ENOENT(); };
-  const route = (args) => routeFor({ service: "aify-comms", args, sessionConfig: "", here, readFile });
-  assert.equal(route(["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}"]).route, "none");
-  assert.equal(route(["--strict-mcp-config", "--mcp-config={\"mcpServers\":{}}", "-p", "x"]).route, "none");
-  assert.equal(route(["--strict-mcp-config", "--mcp-config", "/cfg/ok.json"]).route, "dev");
-  assert.equal(route(["--strict-mcp-config", "--mcp-config", "/cfg/unreadable.json"]).route, "dev", "unknown input keeps the default");
-  assert.equal(route(["--mcp-config", "{\"mcpServers\":{}}"]).route, "dev", "without strict the operator's servers still load");
-  assert.equal(route(["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{}}", "/cfg/ok.json", "-p"]).route, "dev", "every value after --mcp-config counts");
+test("the declared route treats caller MCP and plugin selectors as competing inputs", () => {
+  for (const selector of ["--strict-mcp-config", "--mcp-config=/cfg/ok.json", "--channels", "--plugin-dir=/p"]) {
+    assert.equal(namesItsOwnChannels(["--safe", selector]), true, selector);
+  }
+  assert.equal(namesItsOwnChannels(["--safe", "--channels-summary"]), false);
 });
 
-test("S3 helpers: the --mcp-config values, the strict provider, the development provider", async () => {
-  const { mcpConfigValues, strictDevProvider } = await import("../lib/channel-route-cli.mjs");
+test("the development provider still requires a runnable server", async () => {
   const { devProvider } = await import("../lib/channel-route.mjs");
-  assert.deepEqual(mcpConfigValues(["--mcp-config", "a", "b", "-p", "--mcp-config=c"]), ["a", "b", "c"]);
-  assert.deepEqual(mcpConfigValues(["--strict-mcp-config"]), []);
-  const readFile = (f) => (f === at(USER_SCOPE_ENTRY) ? GATED : ENOENT());
-  assert.deepEqual(strictDevProvider({ args: ["--strict-mcp-config"], sessionConfigText: null, readFile }),
-    { known: true, usable: false, reason: `no ${CHANNEL_SERVER} server is configured for the development route` });
-  const session = JSON.stringify({ mcpServers: { [CHANNEL_SERVER]: { command: "node", args: [at(USER_SCOPE_ENTRY)] } } });
-  assert.equal(strictDevProvider({ args: ["--strict-mcp-config"], sessionConfigText: session, readFile }).usable, true, "the launcher's own config counts");
-  assert.deepEqual(strictDevProvider({ args: ["--strict-mcp-config", "--mcp-config", "/nope.json"], sessionConfigText: null, readFile }), { known: false });
   const named = (server) => [{ scope: "user", name: CHANNEL_SERVER, ...server }];
-  assert.equal(devProvider([], () => null).usable, false);
-  assert.equal(devProvider(named({ form: "node", entry: "/x.js" }), () => "x").usable, true);
-  assert.equal(devProvider(named({ form: "node", entry: "/x.js" }), () => null).usable, false);
-  assert.equal(devProvider(named({ form: "unknown", entry: null }), () => null).usable, true);
+  const options = { channel: fixtureChannel };
+  assert.equal(devProvider([], () => null, options).usable, false);
+  assert.equal(devProvider(named({ form: "node", entry: "/x.js" }), () => "x", options).usable, true);
+  assert.equal(devProvider(named({ form: "node", entry: "/x.js" }), () => null, options).usable, false);
 });
 
 // ---- S6: every consumer the plugin brings, and every input read or declined ----

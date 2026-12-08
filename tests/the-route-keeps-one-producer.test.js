@@ -11,7 +11,13 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { effectivePolicy, OUR_ENTRY, withOurChannel } from "../lib/channel-policy.mjs";
-import { CHANNEL_SERVER, decideRoute, devProvider, gateOf, PLUGIN_ENTRY, PLUGIN_ID, routeHere, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+import { decideRoute as decideRouteDeclared, devProvider as devProviderDeclared, gateOf, PLUGIN_ENTRY, PLUGIN_ID, routeHere as routeHereDeclared, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+
+const CHANNEL_SERVER = "aify-comms-channel";
+const fixtureChannel = { server: CHANNEL_SERVER, plugin: "aify-channel@aify-local" };
+const decideRoute = facts => decideRouteDeclared({ channel: fixtureChannel, ...facts });
+const devProvider = (found, read, options) => devProviderDeclared(found, read, { channel: fixtureChannel, ...options });
+const routeHere = facts => routeHereDeclared({ channel: fixtureChannel, ...facts });
 
 const GATED = "export const CHANNEL_PRODUCER_GATE = 1;\n";
 const ENTRY = 'import { runChannel } from "./claude-channel.js";\n';

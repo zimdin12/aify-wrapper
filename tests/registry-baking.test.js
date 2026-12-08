@@ -70,7 +70,8 @@ function renderWith(client, registry, { extraArgs = [] } = {}) {
   const out = path.join(dir, "out");
   fs.mkdirSync(out, { recursive: true });
 
-  const args = [INSTALL, "--client", client, "--endpoint", NOWHERE, "--render-only", out, "--bridge-dir", BRIDGE, "--wrapper-dir", WRAPPER, ...extraArgs];
+  const ownership = client === "claude" ? ["--no-own-service"] : ["--service", "aify-comms", "--endpoint", NOWHERE, "--bridge-dir", BRIDGE];
+  const args = [INSTALL, "--client", client, ...ownership, "--render-only", out, "--wrapper-dir", WRAPPER, ...extraArgs];
   if (registry !== null) {
     const file = path.join(dir, "services.json");
     fs.writeFileSync(file, typeof registry === "string" ? registry : JSON.stringify(registry));

@@ -50,7 +50,7 @@ const runCheck = (w, extra = []) => spawnSync(
 function install(w, registryJson) {
   fs.writeFileSync(w.registry, registryJson);
   const res = spawnSync("bash", [
-    INSTALL, "--client", "claude", "--endpoint", NOWHERE,
+    INSTALL, "--client", "claude", "--no-own-service",
     "--render-only", w.dest, "--registry", w.registry,
   ], { encoding: "utf8", timeout: 120_000 });
   assert.equal(res.status, 0, res.stdout + res.stderr);

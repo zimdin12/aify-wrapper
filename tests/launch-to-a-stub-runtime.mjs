@@ -21,6 +21,8 @@ import { fileURLToPath } from "node:url";
 
 import { definitionsEnv, readerWrapper } from "./definition-reader-wrapper.mjs";
 import { sealedPath } from "./sealed-path.mjs";
+import { makePrivate, ownerEnv } from "./private-credential.mjs";
+import { declareFixtureOwner, FIXTURE_SERVICE, ownedArgs, seedFixtureProvider } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
@@ -142,20 +144,38 @@ function keepRender(key, dir, out) {
  * must already hold), with the installer's `args` beyond those, or copy the render kept for the same inputs.
  * @returns {"rendered" | "kept"}
  */
-export function renderWorld(client, dir, out, { args = [], fresh = false } = {}) {
+export function renderWorld(client, dir, out, { args = [], fresh = false, channelBridge } = {}) {
   const services = path.join(dir, "services.json");
   const [bridge, wrapper] = ["bridge", "wrapper"].map((d) => path.join(dir, d));
-  const key = renderKey(client, { args, registry: fs.readFileSync(services, "utf8"), bridge: filesUnder(bridge), wrapper: filesUnder(wrapper) });
+  const serviceAt = args.indexOf("--service");
+  const registryOnly = args.includes("--no-own-service");
+  const service = serviceAt < 0 ? FIXTURE_SERVICE : args[serviceAt + 1];
+  let registry = fs.readFileSync(services, "utf8");
+  if (!registryOnly) {
+    let input;
+    try { input = JSON.parse(registry || "null"); } catch { /* Leave deliberately malformed inputs to the installer. */ }
+    if (input !== undefined) {
+      if (client === "claude") seedFixtureProvider(channelBridge ?? bridge);
+      registry = JSON.stringify(declareFixtureOwner(input, channelBridge ?? bridge, { service, channel: client === "claude" }));
+      fs.writeFileSync(services, registry);
+    }
+  }
+  const key = renderKey(client, { args, registry, bridge: filesUnder(bridge), wrapper: filesUnder(wrapper) });
   if (!fresh && cachedRender(key, dir, out)) return "kept";
-  const rendered = spawnSync(BASH, [INSTALL, "--client", client, "--endpoint", NOWHERE, "--registry", services,
-    "--render-only", out, "--bridge-dir", shellPath(bridge), "--wrapper-dir", shellPath(wrapper), ...args], { encoding: "utf8", timeout: 120_000 });
+  const owner = registryOnly || serviceAt >= 0 ? ["--registry", services] : ownedArgs({ service, registry: services });
+  const rendered = spawnSync(BASH, [INSTALL, "--client", client, ...(registryOnly ? [] : ["--endpoint", NOWHERE]), ...owner,
+    "--render-only", out, ...(registryOnly ? [] : ["--bridge-dir", shellPath(bridge)]), "--wrapper-dir", shellPath(wrapper), ...args], { encoding: "utf8", timeout: 120_000 });
   if (rendered.status !== 0) throw new Error(`render failed: ${rendered.stdout}\n${rendered.stderr}`);
   if (!fresh) keepRender(key, dir, out);
   return "rendered";
 }
 
+// Ordinary launches can share immutable provider bytes. Cases supplying bridge or home files use
+// their own provider, so its absolute path is never carried into a different fixture by the cache.
+let sharedProvider;
+
 /** Render one launcher with a stub bridge and a stub runtime, in a fresh directory. */
-function world(client, { reader, registry, bridgeFiles = {}, fresh = false, runtime = true }) {
+function world(client, { reader, registry, bridgeFiles = {}, fresh = false, runtime = true, localChannel }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `aify-launch-${client}-`));
   const [out, stubs, home, bridge, wrapper] = ["out", "stubs", "home", "bridge", "wrapper"].map((d) => path.join(dir, d));
   for (const d of [out, stubs, home, bridge, wrapper]) fs.mkdirSync(d, { recursive: true });
@@ -169,12 +189,10 @@ function world(client, { reader, registry, bridgeFiles = {}, fresh = false, runt
   fs.mkdirSync(path.join(home, ".claude", "projects", "p"), { recursive: true });
   for (const id of [KNOWN, UNKNOWN]) fs.writeFileSync(path.join(home, ".claude", "projects", "p", `${id}.jsonl`), "{}\n");
   fs.mkdirSync(path.join(home, ".codex", "sessions"), { recursive: true });
-  // The run's own registry, empty unless a test gives one. Without --registry the installer reads
-  // ~/.aify/services.json of whoever runs the suite, and every launcher here was built against this
-  // machine's services.
   const services = path.join(dir, "services.json");
   fs.writeFileSync(services, registry === undefined ? "" : JSON.stringify(registry));
-  const made = renderWorld(client, dir, out, { fresh });
+  const channelBridge = client === "claude" && !localChannel ? (sharedProvider ??= fs.mkdtempSync(path.join(os.tmpdir(), "aify-fixture-channel-"))) : undefined;
+  const made = renderWorld(client, dir, out, { fresh, channelBridge });
   if (runtime) fs.writeFileSync(path.join(stubs, client), runtimeStub(shellPath(process.execPath)), { mode: 0o755 });
   return { dir, home, stubs, launcher: path.join(out, `${client}-aify`), made };
 }
@@ -189,7 +207,8 @@ function world(client, { reader, registry, bridgeFiles = {}, fresh = false, runt
  *   node's own directory, which holds a real `codex` where codex is installed through npm, is not on it.
  */
 export function launch(client, args, { rewriting = true, reader = true, definitions = {}, env: extraEnv = {}, registry, edit, bridgeFiles, lifetimes = false, cwd, files = {}, fresh = false, runtime = true } = {}) {
-  const w = world(client, { reader, registry, bridgeFiles, fresh, runtime });
+  const localChannel = Object.keys(bridgeFiles ?? {}).length > 0 || Object.keys(files).some(name => name.startsWith("bridge/") || name.startsWith("<home>/.claude"));
+  const w = world(client, { reader, registry, bridgeFiles, fresh, runtime, localChannel });
   const sealed = runtime ? null : sealedPath([]);
   if (lifetimes) {
     for (const file of ["bin/aify-lease.sh", "bin/aify-inherited-session.sh", "bin/aify-lifetime.sh", "bin/aify-resident-record.mjs", "bin/aify-runtime-exited.sh", "lib/linux-process-token.mjs"]) {
@@ -210,6 +229,7 @@ export function launch(client, args, { rewriting = true, reader = true, definiti
   }
   const env = {
     ...defs,
+    ...ownerEnv(),
     CODEX_HOME: path.join(w.home, ".codex"),
     ...Object.fromEntries(Object.entries(extraEnv).map(([k, v]) => [k, typeof v === "function" ? v({ dir: w.dir, home: w.home }) : v])),
     PATH: [w.stubs, ...(sealed ? [sealed.PATH] : [path.dirname(process.execPath), BASH_DIR])].join(WIN ? ";" : ":"),
@@ -237,6 +257,12 @@ export function launch(client, args, { rewriting = true, reader = true, definiti
     const context = { dir: w.dir, home: w.home, bridge: path.join(w.dir, "bridge") };
     const value = typeof text === "function" ? text(context) : text;
     const entry = value && typeof value === "object" && Object.hasOwn(value, "text") ? value : { text: value };
+    if (entry.privateSession) {
+      const root = path.join(w.home, ".aify", "sessions");
+      if (path.dirname(path.dirname(to)) !== root) throw new Error("privateSession needs a file in a fixture session folder");
+      makePrivate(root);
+      makePrivate(path.dirname(to));
+    }
     fs.writeFileSync(to, typeof entry.text === "function" ? entry.text(context) : entry.text);
     if (Object.hasOwn(entry, "mode")) fs.chmodSync(to, entry.mode);
   }

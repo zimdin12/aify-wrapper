@@ -10,13 +10,14 @@ export function ownerEnv(env = process.env) {
   return Object.fromEntries(["USERNAME", "USERDOMAIN", "SystemRoot"].filter((name) => env[name]).map((name) => [name, env[name]]));
 }
 
-/** Make `file` readable by its owner alone. */
+/** Make a fixture file or directory owner-only. */
 export function makePrivate(file) {
+  const directory = fs.statSync(file).isDirectory();
   if (process.platform === "win32") {
     const owner = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}` : process.env.USERNAME;
-    execFileSync("icacls", [file, "/inheritance:r", "/grant:r", `${owner}:F`], { stdio: "ignore", windowsHide: true });
+    execFileSync("icacls", [file, "/inheritance:r", "/grant:r", `${owner}:${directory ? "(OI)(CI)" : ""}F`], { stdio: "ignore", windowsHide: true });
   } else {
-    fs.chmodSync(file, 0o600);
+    fs.chmodSync(file, directory ? 0o700 : 0o600);
   }
   return file;
 }

@@ -74,7 +74,7 @@ async function launch(t, endpoint, { target = true, herdr = false, subagent = fa
   if (outsideServer) config += '\n[mcp_servers.fixture-comms]\ncommand = "never-run-comms"\n[mcp_servers.fixture_outside]\ncommand = "never-run-other"\n';
   fs.writeFileSync(trust, config);
   const sealed = withPath(env, PATH);
-  const rendered = spawnSync("bash", [path.join(root, "install.sh"), "--client", "codex", "--endpoint", "http://127.0.0.2:1",
+  const rendered = spawnSync("bash", [path.join(root, "install.sh"), "--client", "codex", "--service", "aify-comms", "--endpoint", "http://127.0.0.2:1",
     "--render-only", out, "--registry", registry, ...(profile ? ["--bridge-dir", bridge] : [])], { cwd: home, env: sealed, encoding: "utf8" });
   assert.equal(rendered.status, 0, rendered.stderr || rendered.error?.message);
   const flags = ["--safe", ...(inheritedManagedMode ? [] : [managed ? "--managed" : "--resident"]), ...(resume ? ["--resume", "thread-1"] : [])];

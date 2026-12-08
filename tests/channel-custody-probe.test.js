@@ -5,7 +5,11 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { test } from "node:test";
 import { withOurChannel } from "../lib/channel-policy.mjs";
-import { CHANNEL_SERVER, PLUGIN_ENTRY, PLUGIN_ID, USER_SCOPE_ENTRY, decideRoute } from "../lib/channel-route.mjs";
+import { PLUGIN_ENTRY, PLUGIN_ID, USER_SCOPE_ENTRY, decideRoute as decideRouteDeclared } from "../lib/channel-route.mjs";
+
+const CHANNEL_SERVER = "aify-comms-channel";
+const fixtureChannel = { server: CHANNEL_SERVER, plugin: "aify-channel@aify-local" };
+const decideRoute = facts => decideRouteDeclared({ channel: fixtureChannel, ...facts });
 
 const digest = text => createHash("sha256").update(text).digest("hex");
 test("installed byte drift alone is not a launch refusal; a missing plugin file is", () => {

@@ -20,7 +20,7 @@ test('Codex auth helper prerequisite preserves the installed target, with health
   const registry = path.join(root, 'services.json'), target = path.join(dest, 'codex-aify');
   fs.writeFileSync(registry, '');
   const env = {...process.env, HOME: home, USERPROFILE: home, AIFY_NO_PROMPT: '1'};
-  const args = [path.join(ROOT, 'install.sh'), '--client', 'codex', '--endpoint', 'http://127.0.0.2:1',
+  const args = [path.join(ROOT, 'install.sh'), '--client', 'codex', '--service', 'fixture-service', '--endpoint', 'http://127.0.0.2:1',
     '--wrapper-dir', posix(wrapper), '--bridge-dir', posix(bridge), '--registry', posix(registry), '--dest', posix(dest)];
   const run = (extra = [], extraEnv = {}) => spawnSync('bash', [...args, ...extra], {env: {...env, ...extraEnv}, encoding: 'utf8', timeout: 60000});
   const healthy = run();

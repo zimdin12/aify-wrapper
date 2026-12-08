@@ -3,7 +3,7 @@
 WHY. A claimed pane shows the state its `herdr:aify` claim last reported and ignores Herdr's screen
 detection (Herdr 0.9.0 `recompute_effective_state`). The claim said `idle` once, so the dot read idle
 for the life of the pane. hermes-aify exports AIFY_HERDR_HERMES_PLUGIN pointing here when the pane is
-claimed or aify-env names one, and the aify-comms hermes plugin passes its PluginContext to
+claimed or aify-env names one, and the service's Hermes plugin passes its PluginContext to
 `register`.
 
 WHICH HOOKS, chosen from where hermes (v0.21.2) fires them, not from their names:

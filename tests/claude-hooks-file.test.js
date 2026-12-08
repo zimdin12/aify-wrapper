@@ -92,7 +92,9 @@ test('three named launches, one killed without its trap, leave exactly one hooks
   const run=f.run({kill});if(!kill)assert.equal(run.status,0,run.stderr);
   assert.equal(path.resolve(run.runtime.settings),path.resolve(f.named()));assert.equal(run.runtime.temps,0);
  }
- assert.deepEqual(fs.readdirSync(path.dirname(f.named())),['hooks.json']);
+ const files=fs.readdirSync(path.dirname(f.named())).sort();
+ assert.ok(files.includes('mcp.json'),'control: the declared channel was configured');
+ assert.deepEqual(files.filter(name=>name!=='mcp.json'),['hooks.json']);
  assert.deepEqual(fs.readdirSync(f.temp).filter(name=>name.startsWith('aify-hooks')),[],'a killed launch leaks no temp');
 });
 
@@ -121,10 +123,10 @@ test('unclaimed launches with an inherited marker keep the temp file and the nam
  }
 });
 
-test('a named-file write failure falls back to the temp file once and still starts',t=>{
- const f=new HooksFixture(t);const root=path.join(f.home,'.aify/sessions');fs.mkdirSync(root,{recursive:true});
- fs.writeFileSync(path.join(root,ID),'owned obstruction');
+test('a named-file write failure falls back to the temp file once and still starts',async t=>{
+ const f=new HooksFixture(t);const folder=await sessionFolder({agentId:ID,home:f.home});assert.equal(folder.ok,true,folder.problem);
+ fs.mkdirSync(f.named());fs.writeFileSync(path.join(f.named(),'obstruction'),'owned obstruction');
  const run=f.run();assert.equal(run.status,0,run.stderr);assert.ok(f.usedTemp(run),'falls back to the temp file');
  assert.equal(run.stderr.split('\n').filter(line=>line.includes('named hook settings unavailable; using a temp file')).length,1);
- assert.equal(fs.readFileSync(path.join(root,ID),'utf8'),'owned obstruction');
+ assert.equal(fs.readFileSync(path.join(f.named(),'obstruction'),'utf8'),'owned obstruction');
 });

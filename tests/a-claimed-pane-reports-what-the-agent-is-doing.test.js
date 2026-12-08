@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 import { AIFY_AGENT_SOURCE } from "../lib/herdr-pane.mjs";
 import { reportLines } from "./herdr-report-lines.mjs";
-import { emptyRegistry } from "./sealed-registry.mjs";
+import { ownedRegistry } from "./sealed-registry.mjs";
 import { configureChannel } from "./configured-channel.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,7 +40,7 @@ function launch({ env = {}, listFails = false } = {}) {
   for (const d of [out, stubs, home, bridge]) fs.mkdirSync(d, { recursive: true });
   configureChannel(home, bridge);
 
-  const rendered = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", "claude", "--endpoint", NOWHERE,
+  const rendered = spawnSync("bash", [INSTALL, "--registry", ownedRegistry(bridge), "--client", "claude", "--service", "aify-comms", "--endpoint", NOWHERE,
     "--render-only", out, "--bridge-dir", bridge], { encoding: "utf8", timeout: 120_000 });
   assert.equal(rendered.status, 0, `render failed: ${rendered.stdout}\n${rendered.stderr}`);
 

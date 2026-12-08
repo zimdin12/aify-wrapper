@@ -66,7 +66,7 @@ function launch({ env = {}, listFails = false } = {}) {
   const bridge = path.join(dir, "bridge");
   for (const d of [out, stubs, home, bridge]) fs.mkdirSync(d, { recursive: true });
 
-  const rendered = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", "hermes", "--endpoint", NOWHERE,
+  const rendered = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", "hermes", "--service", "aify-comms", "--endpoint", NOWHERE,
     "--render-only", out, "--bridge-dir", bridge], { encoding: "utf8", timeout: 120_000 });
   assert.equal(rendered.status, 0, `render failed: ${rendered.stdout}\n${rendered.stderr}`);
 

@@ -44,7 +44,7 @@ for (const client of ["claude", "codex"]) {
     const { run, started, args } = launch(client, WORDS, { env: { STUB_EXIT: "7" } });
     assert.equal(run.status, 7, `the runtime's exit is not the launcher's: ${run.stderr}`);
     assert.equal(started.AIFY_RUNTIME, RUNTIME[client]);
-    assert.equal(started.AIFY_COMMS_URL, NOWHERE, "the baked endpoint, when the caller names none");
+    assert.equal(started.AIFY_LAUNCH_ENDPOINT, NOWHERE, "the baked endpoint, when the caller names none");
     assert.equal(started.AIFY_AGENT_ID, undefined);
     assert.equal(started.AIFY_AGENT_ROLE, undefined);
     assert.equal(started.AIFY_SESSION_MODE, "managed", "no TTY and no choice is managed");
@@ -68,7 +68,7 @@ for (const client of ["claude", "codex"]) {
     assert.equal(run.status, 0, run.stderr);
     assert.equal(started.AIFY_AGENT_ID, "env-id");
     assert.equal(started.AIFY_AGENT_ROLE, "coder", "the role defaults to coder");
-    assert.equal(started.AIFY_COMMS_URL, CALLER, "the caller's endpoint wins over the baked one");
+    assert.equal(started.AIFY_LAUNCH_ENDPOINT, CALLER, "the caller's endpoint wins over the baked one");
     assert.equal(started.AIFY_SESSION_MODE, "resident");
     assert.equal(args.includes(BYPASS[client]), false, `--safe kept the bypass flag: ${args}`);
     assert.deepEqual(args.filter((a) => a === "--safe" || a === "--resident"), [], `a launcher flag reached the runtime: ${args}`);
@@ -84,7 +84,7 @@ for (const client of ["claude", "codex"]) {
   test(`${client}-aify with HARNESS_* beside AIFY_*: HARNESS_* wins for identity, role and endpoint`, () => {
     const { run, started } = launch(client, [], { env: BOTH });
     assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual([started.AIFY_AGENT_ID, started.AIFY_AGENT_ROLE, started.AIFY_COMMS_URL], ["harness-id", "harness-role", HARNESS]);
+    assert.deepEqual([started.AIFY_AGENT_ID, started.AIFY_AGENT_ROLE, started.AIFY_LAUNCH_ENDPOINT], ["harness-id", "harness-role", HARNESS]);
   });
 
   test(`${client}-aify: --aify-agent and --aify-role win over HARNESS_* and AIFY_*`, () => {

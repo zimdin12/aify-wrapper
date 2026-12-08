@@ -213,7 +213,7 @@ function launcherNames(t, env) {
   const home = path.join(dir, "home");
   for (const d of [out, home, path.join(dir, "bridge")]) fs.mkdirSync(d, { recursive: true });
   const rendered = spawnSync("bash", [posix(path.join(ROOT, "install.sh")), "--registry", emptyRegistry(), "--client", "hermes",
-    "--endpoint", "http://127.0.0.2:1", "--render-only", posix(out), "--bridge-dir", posix(path.join(dir, "bridge"))],
+    "--service", "aify-comms", "--endpoint", "http://127.0.0.2:1", "--render-only", posix(out), "--bridge-dir", posix(path.join(dir, "bridge"))],
   { encoding: "utf8", timeout: 120_000 });
   assert.equal(rendered.status, 0, `render failed: ${rendered.stdout}\n${rendered.stderr}`);
   const seen = path.join(dir, "seen.json");

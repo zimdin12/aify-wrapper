@@ -1,7 +1,7 @@
 # Install the Claude launcher from source
 
 ```bash
-./install.sh --client claude --endpoint http://127.0.0.1:8800
+./install.sh --client claude --service aify-comms --endpoint http://127.0.0.1:8800
 ```
 
 The first source install fetches the pinned aify-env dependency into this checkout's `node_modules`.

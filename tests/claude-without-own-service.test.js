@@ -10,6 +10,7 @@ import { rerenderLaunchers, recordDirFor } from "../lib/launcher-rerender.mjs";
 import { readRecords } from "../lib/render-record.mjs";
 import { ownerEnv, writePrivateCredential } from "./private-credential.mjs";
 import { sealedPath } from "./sealed-path.mjs";
+import { declareFixtureOwner } from "./sealed-registry.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const COMMS = "http://127.0.0.2:1";
@@ -56,7 +57,9 @@ const put = (w, services) => fs.writeFileSync(w.registry, JSON.stringify({ versi
 const OK = (run) => assert.equal(run.status, 0, `${run.stderr}\n${run.stdout}`);
 const noOwn = ["--client", "claude", "--no-own-service"];
 const named = ["--client", "claude", "--service", "aify-comms", "--endpoint", COMMS];
-const leaked = { AIFY_COMMS_URL: COMMS, HARNESS_ENDPOINT: COMMS, AIFY_CHANNELS_ENABLED: "1", AIFY_CHANNEL_ROUTE: "dev", AIFY_COMMS_MCP: "http" };
+const leaked = { AIFY_LAUNCH_SERVICE: "foreign", AIFY_LAUNCH_ENDPOINT: COMMS, HARNESS_ENDPOINT: COMMS,
+  AIFY_LAUNCH_MCP_TRANSPORT: "http", AIFY_CHANNELS_ENABLED: "1", AIFY_CHANNEL_ROUTE: "dev" };
+const putOwned = w => fs.writeFileSync(w.registry, JSON.stringify(declareFixtureOwner(undefined, w.bridge)));
 
 function onlyDashboard(w, endpoint) {
   const { mcpServers } = JSON.parse(w.content("session.json"));
@@ -70,7 +73,7 @@ function onlyDashboard(w, endpoint) {
   assert.match(hooks, /aify-turn-start\.mjs/);
   assert.doesNotMatch(hooks, /claude-session-hook|agent-state-event|\.aify-comms/, "registry-only Claude must not configure own-service hooks");
   assert.doesNotMatch(w.content("args"), /--channels|--dangerously-load-development-channels|--strict-mcp-config/);
-  assert.doesNotMatch(w.content("env"), /^(?:AIFY_COMMS_URL|AIFY_CHANNELS_ENABLED|AIFY_CHANNEL_ROUTE|AIFY_COMMS_MCP)=/m);
+  assert.doesNotMatch(w.content("env"), /^(?:AIFY_LAUNCH_(?:SERVICE|ENDPOINT|MCP_TRANSPORT)|AIFY_CHANNELS_ENABLED|AIFY_CHANNEL_ROUTE)=/m);
   assert.equal(w.content("strict.json"), "");
   assert.equal(w.content("bridge"), "", "the wrapper must not start an own-service program");
   assert.equal(w.content("host"), "", "the wrapper must not hand off to a host");
@@ -98,9 +101,9 @@ test("an explicit no-own Claude install and re-render add only the registry's da
   onlyDashboard(w, moved);
 });
 
-test("explicit legacy comms still contributes its bridge, channel, endpoint and hooks and refuses a missing channel", () => {
+test("a declared owned service contributes its bridge, channel, endpoint and hooks and refuses a missing provider", () => {
   const w = world();
-  put(w, { "aify-comms": { endpoint: COMMS } });
+  putOwned(w);
   OK(w.install(...named));
   const moved = "http://127.0.0.2:2";
   OK(w.launch([], { AIFY_COMMS_URL: moved, AIFY_CLAUDE_STRICT_MCP: "1" }));
@@ -108,7 +111,7 @@ test("explicit legacy comms still contributes its bridge, channel, endpoint and 
   assert.deepEqual(Object.keys(strict), ["aify-comms", "aify-comms-channel"]);
   assert.equal(strict["aify-comms"].env.AIFY_SERVER_URL, moved);
   assert.match(strict["aify-comms"].args[0], /\/server\.js$/);
-  assert.match(strict["aify-comms-channel"].args[0], /\/claude-channel\.js$/);
+  assert.match(posix(strict["aify-comms-channel"].args[0]), /\/claude-channel\.js$/);
   assert.match(w.content("args"), /server:aify-comms-channel/);
   const hooks = JSON.parse(w.content("hooks.json")).hooks.SessionStart[0].hooks;
   assert.match(hooks[0].command, /claude-session-hook\.js/);
@@ -117,17 +120,18 @@ test("explicit legacy comms still contributes its bridge, channel, endpoint and 
   assert.equal(w.content("bridge"), "agent-state-event.mjs\n", "control: the exit path started an actual bridge program");
 
   const broken = world();
-  put(broken, { "aify-comms": { endpoint: COMMS } });
-  OK(broken.install(...named, "--bridge-dir", path.join(broken.home, "missing")));
+  putOwned(broken);
+  OK(broken.install(...named));
+  fs.unlinkSync(path.join(broken.bridge, "claude-channel.js"));
   const refused = broken.launch([], { AIFY_CLAUDE_STRICT_MCP: "1" });
-  assert.equal(refused.status, 78, "an explicitly selected comms launcher must refuse a missing channel");
-  assert.match(refused.stderr, /would start with no channel/);
+  assert.equal(refused.status, 78, "a declared launcher must refuse a missing provider");
+  assert.match(refused.stderr, /declared channel refused:.*missing/);
   assert.equal(broken.content("args"), "", "the broken own-service launch must not reach Claude");
 });
 
 test("a current render record missing SERVICE_NAME refuses rather than selecting no own service", () => {
   const w = world();
-  put(w, { "aify-comms": { endpoint: COMMS } });
+  putOwned(w);
   OK(w.install(...named));
   const reRender = () => rerenderLaunchers({ dest: w.dest, registryPath: w.registry, wrapperRoot: ROOT, env: w.env });
   assert.deepEqual(reRender().map((row) => row.state), ["re-rendered"], "control: the intact record is current and can re-render");
@@ -152,7 +156,7 @@ test("registry-only mode refuses ambiguous install inputs and own-service launch
   put(w, { "aify-dashboard": dashboard() });
   const implicit = w.install("--client", "claude");
   assert.equal(implicit.status, 78);
-  assert.match(implicit.stderr, /--endpoint is required/);
+  assert.match(implicit.stderr, /--service is required for an owned launcher/);
   for (const args of [[...noOwn, "--service", "aify-comms"], [...noOwn, "--endpoint", COMMS], ["--client", "codex", "--no-own-service"]]) {
     const refused = w.install(...args);
     assert.equal(refused.status, 78, "ambiguous own-service selection must refuse");

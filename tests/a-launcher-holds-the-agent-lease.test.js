@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { emptyRegistry } from "./sealed-registry.mjs";
+import { ownedRegistry } from "./sealed-registry.mjs";
 import { configureChannel } from "./configured-channel.mjs";
 import { launch } from "./launch-to-a-stub-runtime.mjs";
 
@@ -61,7 +61,7 @@ function world(client) {
   for (const d of [out, stubs, path.join(home, ".codex", "sessions"), bridge]) fs.mkdirSync(d, { recursive: true });
   configureChannel(home, bridge);
   fs.writeFileSync(path.join(bridge, "hermes-managed-host.js"), MANAGED_HOST);
-  const rendered = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", client, "--endpoint", NOWHERE, "--render-only", out, "--bridge-dir", bridge],
+  const rendered = spawnSync("bash", [INSTALL, "--registry", ownedRegistry(bridge), "--client", client, "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out, "--bridge-dir", bridge],
     { encoding: "utf8", timeout: 120_000 });
   assert.equal(rendered.status, 0, `render failed: ${rendered.stdout}\n${rendered.stderr}`);
   if (client === "hermes") {

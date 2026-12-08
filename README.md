@@ -15,7 +15,7 @@ reading the `HARNESS_WRAPPER_VERSION` marker out of the file — the same marker
 ## Install
 
 ```bash
-./install.sh --all --endpoint http://127.0.0.1:8800
+./install.sh --all --service aify-comms --endpoint http://127.0.0.1:8800
 ```
 
 `--all` installs a launcher for every harness runtime found on PATH, and nothing for the ones that are
@@ -28,7 +28,7 @@ skipped. Installer-time `AIFY_PI_COMMAND`/`PI_COMMAND` overrides do not redefine
 probed; those remain launcher-time choices.
 
 ```bash
-./install.sh --client claude --endpoint http://127.0.0.1:8800
+./install.sh --client claude --service aify-comms --endpoint http://127.0.0.1:8800
 ```
 
 Either writes into `~/.local/bin` (override with `--dest`). Run `./install.sh --help` for the rest.
@@ -56,14 +56,15 @@ definition and is not held.
 ### The registry
 
 ```bash
-./install.sh --all --endpoint http://127.0.0.1:8800 --registry ~/.aify/services.json
+./install.sh --all --service aify-comms --endpoint http://127.0.0.1:8800 --registry ~/.aify/services.json
 ```
 
 `--registry` names the service registry a launcher is built against; it defaults to
 `~/.aify/services.json`, which is where each installed service writes its own entry. The launcher bakes
 in a FINGERPRINT of what it was built from, so `aify-wrapper-check` can tell you later that the registry
-has moved on and the launcher has not. Install with no registry and you get a launcher built from
-nothing, which is a valid state and reported as such rather than as an error.
+has moved on and the launcher has not. An owned install requires `--service`. For Claude, that
+service must also declare its channel in the registry. Run the service's installer to register it
+before installing the owned Claude launcher.
 
 The entry schema every service's installer writes, and the rules this package refuses a registry by,
 are the contract in [docs/REGISTRY.md](docs/REGISTRY.md). Since 0.8 an entry with
@@ -217,21 +218,14 @@ while its bridge talked to another.
 
 ## Which service the launchers are for
 
-`--service` names it, and defaults to `aify-comms`. It sets the MCP server key in the launcher, and the
-channel server is DERIVED from it -- two names that must agree are a defect with a delay on it. The
-name lands in a JSON key and a shell word, so anything outside `[A-Za-z0-9_-]` is refused rather than
-rendered into a launcher that breaks when it is read.
+An owned install requires `--service <name>`; there is no default. The name lands in a JSON key and a
+shell word, so only letters, digits, `_` and `-` are accepted. Start with the service's updated installer
+to register it; an owned Claude launcher refuses an entry without a channel declaration. Use
+`--no-own-service` for registry-only Claude.
 
-The default render is byte-identical to what it always was, so an existing fleet does not move.
-
-**What is NOT parameterised, deliberately: the paths.** `~/.aify-comms` in a rendered launcher is where
-that service's runtime lives, and it already comes from `--bridge-dir`. Identity and location are
-different axes, and only identity was missing.
-
-This matters because the contract below was always generic -- every variable is `HARNESS_*`, never
-`AIFY_COMMS_*` -- while the rendered bodies wired one service in executable lines. aify-env alongside
-this package has no such coupling at all: zero dependencies, and every mention of aify-comms in it is a
-comment.
+The default native base is `~/.$SERVICE_NAME` for the supplied service. The bridge path comes from
+`--bridge-dir` or the native base. Channel names and endpoint overrides come from the registry entry;
+see [the owned service launch contract](docs/contracts/owned-service-launch.md).
 
 ## The channel without the development-channels prompt
 

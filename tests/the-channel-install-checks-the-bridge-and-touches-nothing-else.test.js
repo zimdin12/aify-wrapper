@@ -10,10 +10,15 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 
-import { bridgeDirArg, installChannel, removeChannel } from "../lib/channel-install.mjs";
+import { bridgeDirArg, installChannel as installChannelDeclared, removeChannel } from "../lib/channel-install.mjs";
 import { OUR_ENTRY, withOurChannel } from "../lib/channel-policy.mjs";
-import { marketplaceDir, renderMarketplace } from "../lib/channel-plugin.mjs";
-import { CHANNEL_SERVER, PLUGIN_ENTRY, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+import { marketplaceDir, renderMarketplace as renderMarketplaceDeclared } from "../lib/channel-plugin.mjs";
+import { PLUGIN_ENTRY, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+
+const CHANNEL_SERVER = "aify-comms-channel";
+const fixtureChannel = { server: CHANNEL_SERVER, plugin: "aify-channel@aify-local" };
+const installChannel = options => installChannelDeclared({ channel: fixtureChannel, devScript: options?.bridgeDir && path.join(options.bridgeDir, 'claude-channel.js'), ...options });
+const renderMarketplace = (bridge, channel = fixtureChannel) => renderMarketplaceDeclared(bridge, channel);
 
 const HKCU = "HKCU\\SOFTWARE\\Policies\\ClaudeCode";
 const BRIDGE = path.join("/b", "mcp", "stdio");
@@ -68,7 +73,7 @@ test("install: bridge, policy, render, a fresh install, the route read back; no 
 });
 
 for (const [name, setup, said] of [
-  ["no bridge named", { bridgeDir: undefined }, /--bridge-dir is required/],
+  ["no bridge named", { bridgeDir: undefined }, /--bridge-dir must contain the declared development provider/],
   ["a bridge without the plugin entry", { scripts: { [path.join(BRIDGE, USER_SCOPE_ENTRY)]: GATED } }, /claude-channel-plugin\.mjs is missing/],
   ["a bridge whose channel predates the gate", { scripts: { [path.join(BRIDGE, PLUGIN_ENTRY)]: ENTRY } }, /claude-channel\.js does not declare/],
   ["an admin policy that does not admit", { admin: JSON.stringify({ model: "x" }) }, /admin policy/],

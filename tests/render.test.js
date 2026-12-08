@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 
 import { definitionsEnv, readerWrapper } from "./definition-reader-wrapper.mjs";
 import { sealedPath, withPath } from "./sealed-path.mjs";
-import { emptyRegistry } from "./sealed-registry.mjs";
+import { emptyRegistry, ownedArgs } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const posix = (p) => p.split(String.fromCharCode(92)).join("/");
@@ -41,7 +41,7 @@ const CLIENTS = [
 function render(client, extra = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `aify-wrapper-${client}-`));
   const wrapper = posix(readerWrapper(path.join(dir, "wrapper")));
-  execFileSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", client, "--endpoint", NOWHERE, "--render-only", dir, "--bridge-dir", posix(path.join(dir, "bridge")), "--wrapper-dir", wrapper, ...extra], {
+  execFileSync("bash", [INSTALL, ...ownedArgs(), "--client", client, "--endpoint", NOWHERE, "--render-only", dir, "--bridge-dir", posix(path.join(dir, "bridge")), "--wrapper-dir", wrapper, ...extra], {
     encoding: "utf8",
   });
   return dir;
@@ -73,7 +73,7 @@ function run(dir, name, args, env, runtime) {
   try {
     return spawnSync("bash", [path.join(dir, name), ...args], {
       encoding: "utf8",
-      env: withPath({ ...clean, HOME: home.replace(/\\/g, "/"), ...definitionsEnv(path.join(scratch, "defs")), ...env }, sealed.PATH),
+      env: withPath({ ...clean, HOME: home.replace(/\\/g, "/"), USERPROFILE: home, ...definitionsEnv(path.join(scratch, "defs")), ...env }, sealed.PATH),
       timeout: 30_000,
     });
   } finally {
@@ -145,7 +145,7 @@ test("the installer refuses to guess an endpoint", () => {
   // has never installed one -- it read the developer's real launchers and went green or red by
   // accident. Sealing the input is the fix; the recovery behaviour is correct and has its own tests.
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), "aify-wrapper-noendpoint-"));
-  const res = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", "claude", "--dest", posix(empty)], { encoding: "utf8" });
+  const res = spawnSync("bash", [INSTALL, ...ownedArgs(), "--client", "claude", "--dest", posix(empty)], { encoding: "utf8" });
   assert.equal(res.status, 78, `expected refusal, got ${res.status}: ${res.stdout}${res.stderr}`);
   assert.match(res.stderr, /--endpoint is required/);
 });

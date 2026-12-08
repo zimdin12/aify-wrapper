@@ -18,6 +18,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { sealedPath, withPath } from "./sealed-path.mjs";
+import { declareFixtureOwner, ownedArgs } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
@@ -39,9 +40,9 @@ function install(selection, serverName, { runtimes } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-codex-only-"));
   const out = path.join(dir, "out");
   const registry = path.join(dir, "services.json");
-  fs.writeFileSync(registry, JSON.stringify(registryNaming(serverName)));
+  fs.writeFileSync(registry, JSON.stringify(declareFixtureOwner(registryNaming(serverName), path.join(dir, "bridge"))));
   const env = runtimes === undefined ? process.env : withPath(process.env, sealedPath(runtimes).PATH);
-  const run = spawnSync("bash", [INSTALL, ...selection, "--endpoint", "http://127.0.0.2:1", "--registry", posix(registry),
+  const run = spawnSync("bash", [INSTALL, ...selection, "--endpoint", "http://127.0.0.2:1", ...ownedArgs({ registry: posix(registry) }),
     "--render-only", posix(out)], { encoding: "utf8", timeout: 180_000, env });
   const written = fs.existsSync(out) ? fs.readdirSync(out).filter((name) => !name.includes(".render.")).sort() : [];
   fs.rmSync(dir, { recursive: true, force: true });

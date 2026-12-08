@@ -16,7 +16,7 @@ function fixture(t,missing){
  for(const name of required)env[name]='must-not-be-inherited';
  const control=spawnSync('bash',['-c','node --owned-positive'],{env,encoding:'utf8',timeout:5000});assert.equal(control.status,0,control.stderr);assert.equal(control.stdout,'owned-reader');assert.equal(fs.existsSync(calls),false,'positive lookup must not create the reader-call condition');
  const before={target:snapshot(out),records:snapshot(records)};
- const run=spawnSync('bash',[posix(path.join(ROOT,'install.sh')),'--client','claude','--endpoint','http://127.0.0.2:1','--dest',posix(out),'--registry',posix(path.join(state,'services.json'))],{env,encoding:'utf8',timeout:20000});
+ const run=spawnSync('bash',[posix(path.join(ROOT,'install.sh')),'--client','claude','--no-own-service','--dest',posix(out),'--registry',posix(path.join(state,'services.json'))],{env,encoding:'utf8',timeout:20000});
  return {run,before,after:{target:snapshot(out),records:snapshot(records)},calls:fs.existsSync(calls)?fs.readFileSync(calls,'utf8').trim().split('\n'):[],text:fs.readFileSync(path.join(out,'claude-aify'),'utf8')};
 }
 for(const missing of required)test(`successful reader missing ${missing} refuses78 and preserves existing target/records`,t=>{

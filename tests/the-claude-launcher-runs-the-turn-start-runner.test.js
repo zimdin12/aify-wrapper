@@ -13,7 +13,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { emptyRegistry } from "./sealed-registry.mjs";
+import { ownedRegistry } from "./sealed-registry.mjs";
+import { ownerEnv } from "./private-credential.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
@@ -24,7 +25,8 @@ test("THE LAUNCHER'S SETTINGS run the turn-start runner on UserPromptSubmit, syn
   try {
     const out = path.join(dir, "out"), stubs = path.join(dir, "stubs"), home = path.join(dir, "home"), bridge = path.join(dir, "bridge");
     for (const d of [out, stubs, home, bridge]) fs.mkdirSync(d, { recursive: true });
-    const rendered = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", "claude", "--endpoint", NOWHERE,
+    const registry = ownedRegistry(bridge);
+    const rendered = spawnSync("bash", [INSTALL, "--registry", registry, "--client", "claude", "--service", "aify-comms", "--endpoint", NOWHERE,
       "--render-only", out, "--bridge-dir", bridge], { encoding: "utf8", timeout: 120_000 });
     assert.equal(rendered.status, 0, `render failed: ${rendered.stdout}\n${rendered.stderr}`);
 
@@ -44,7 +46,7 @@ test("THE LAUNCHER'S SETTINGS run the turn-start runner on UserPromptSubmit, syn
     ].join("\n"), { mode: 0o755 });
     // The stub `claude` first, then this process's own PATH, in the platform's own form: Git Bash converts it.
     const env = { PATH: [stubs, process.env.PATH].join(path.delimiter),
-      HOME: home, USERPROFILE: home, HARNESS_IDENTITY: "probe-agent", SystemRoot: process.env.SystemRoot, TMPDIR: dir, TEMP: dir, TMP: dir };
+      HOME: home, USERPROFILE: home, HARNESS_IDENTITY: "probe-agent", ...ownerEnv(), TMPDIR: dir, TEMP: dir, TMP: dir };
     const run = spawnSync("bash", [path.join(out, "claude-aify")], { encoding: "utf8", env, timeout: 60_000 });
     assert.equal(run.status, 0, `launcher failed: ${run.stdout}\n${run.stderr}`);
     assert.ok(fs.existsSync(settings), `no --settings was passed:\n${run.stderr}`);
@@ -64,7 +66,7 @@ test("THE LAUNCHER'S SETTINGS run the turn-start runner on UserPromptSubmit, syn
 
     // Run the registered command as Claude would: with no agent id it adds nothing and exits 0.
     const fired = spawnSync("sh", ["-c", runner[0].command], { input: JSON.stringify({ session_id: "s", cwd: dir }), encoding: "utf8",
-      env: { ...env, AIFY_AGENT_ID: "", AIFY_SERVICE_REGISTRY: emptyRegistry() }, timeout: 10_000 });
+      env: { ...env, AIFY_AGENT_ID: "", AIFY_SERVICE_REGISTRY: registry }, timeout: 10_000 });
     assert.equal(fired.status, 0, fired.stderr);
     assert.equal(fired.stdout, "");
   } finally {

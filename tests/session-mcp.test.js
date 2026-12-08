@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 
 import { definitionsEnv, readerWrapper } from "./definition-reader-wrapper.mjs";
 import { ownerEnv } from "./private-credential.mjs";
+import { declareFixtureOwner } from "./sealed-registry.mjs";
 
 import { parseRegistry, sessionMcpConfig, sessionMcpConfigBase64, sessionMcpEntriesFor } from "../lib/registry.mjs";
 
@@ -71,10 +72,12 @@ function launch(registry, env = {}) {
   fs.mkdirSync(path.join(dir, "bridge"), { recursive: true });
   fs.writeFileSync(path.join(dir, "bridge", "claude-channel.js"), "");
   const registryFile = path.join(dir, "services.json");
-  fs.writeFileSync(registryFile, JSON.stringify(registry));
+  const bridge = path.join(dir, "bridge"), strict = env.AIFY_CLAUDE_STRICT_MCP === "1";
+  fs.writeFileSync(registryFile, JSON.stringify(strict ? declareFixtureOwner(registry, bridge) : registry));
+  const ownership = strict ? ["--service", "aify-comms", "--endpoint", NOWHERE, "--bridge-dir", posix(bridge)] : ["--no-own-service"];
 
-  const rendered = spawnSync("bash", [INSTALL, "--client", "claude", "--endpoint", NOWHERE, "--render-only", out, "--registry", registryFile,
-    "--bridge-dir", posix(path.join(dir, "bridge")), "--wrapper-dir", posix(readerWrapper(path.join(dir, "wrapper")))], {
+  const rendered = spawnSync("bash", [INSTALL, "--client", "claude", ...ownership, "--render-only", out, "--registry", registryFile,
+    "--wrapper-dir", posix(readerWrapper(path.join(dir, "wrapper")))], {
     encoding: "utf8",
     timeout: 120_000,
   });
@@ -173,7 +176,7 @@ test("the install itself refuses an opted-in entry with a key, and writes no lau
   fs.mkdirSync(out, { recursive: true });
   const registryFile = path.join(dir, "services.json");
   fs.writeFileSync(registryFile, JSON.stringify(registryWith({ "aify-dashboard": { ...DASHBOARD, keyEnv: ["AIFY_DASHBOARD_API_KEY"] } })));
-  const refused = spawnSync("bash", [INSTALL, "--client", "claude", "--endpoint", NOWHERE, "--render-only", out, "--registry", registryFile], {
+  const refused = spawnSync("bash", [INSTALL, "--client", "claude", "--no-own-service", "--render-only", out, "--registry", registryFile], {
     encoding: "utf8",
     timeout: 120_000,
   });

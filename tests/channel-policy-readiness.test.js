@@ -61,6 +61,7 @@ test('Windows absent per-user policy stays ready for the existing installer writ
   assert.equal(result.state,'ready');assert.equal(result.command,null);assert.match(result.reason,/installer.*writes.*verifies/);
   assert.ok(reads>0);assert.deepEqual(calls,[]);
   const installed=installer.installChannel({platform:'win32',env,read,home:env.HOME,bridgeDir:'/fixture-bridge',
+    channel:{server:'fixture-channel',plugin:'aify-channel@aify-local'},devScript:path.join('/fixture-bridge','claude-channel.js'),
     readScript:()=> 'export const CHANNEL_PRODUCER_GATE = 1;',
     write:(key,text)=>{calls.push('write-policy');policy=text;return {ok:true};},
     writeFiles:()=>calls.push('render'),claude:()=>({ok:true}),route:()=>({route:'plugin'})});

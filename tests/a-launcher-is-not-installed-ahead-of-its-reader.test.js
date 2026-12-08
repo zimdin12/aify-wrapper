@@ -13,15 +13,16 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { ownedArgs } from "./sealed-registry.mjs";
 
 const INSTALL = fileURLToPath(new URL("../install.sh", import.meta.url));
 const posix = (p) => p.split(String.fromCharCode(92)).join("/");
 const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `aify-${name}-`));
 
 function install({ wrapper, client = "claude", env = {}, dest = tmp("reader-dest") } = {}) {
+  const bridge = tmp("bridge-without-the-wrapper");
   const run = spawnSync("bash", [INSTALL, "--client", client, "--endpoint", "http://127.0.0.1:1", "--dest", posix(dest),
-    "--bridge-dir", posix(tmp("bridge-without-the-wrapper")), ...(wrapper ? ["--wrapper-dir", posix(wrapper)] : []),
-    "--registry", posix(path.join(tmp("reader-reg"), "services.json"))],
+    "--bridge-dir", posix(bridge), ...(wrapper ? ["--wrapper-dir", posix(wrapper)] : []), ...ownedArgs({ bridge })],
     { encoding: "utf8", timeout: 120_000, env: { ...process.env, AIFY_NO_PROMPT: "1", ...env } });
   return { run, written: fs.readdirSync(dest) };
 }

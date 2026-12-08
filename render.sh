@@ -96,6 +96,7 @@ text="$(grep -v "^#|" "$template")"
 
 _aify_owner_raw=unavailable
 _aify_owner_seen=false
+unset _aify_service _aify_channel
 for pair in "$@"; do
   case "$pair" in *=*) ;; *) echo "render.sh: expected KEY=VALUE input" >&2; exit 78 ;; esac
   key="${pair%%=*}"; value="${pair#*=}"
@@ -117,12 +118,22 @@ for pair in "$@"; do
       exit 78
       ;;
   esac
+  case "$key" in
+    SERVICE_NAME) _aify_service="${_aify_service-$value}" ;;
+    CLAUDE_CHANNEL_PLAN_B64) _aify_channel="${_aify_channel-$value}" ;;
+  esac
   # Every scalar slot is double-quoted (or a safe service-name word). Records keep the raw pair below.
   value="${value//\\/\\\\}"
   text="${text//@@${key}@@/$value}"
 done
 
-# Direct legacy render callers don't pass the new registry launch data. Only these optional pairs default.
+# Keep the copy-alone renderer: the planner validates content; an owned render requires its channel plan.
+if [ "${template##*/}" = claude-aify.sh.in ] && [ -n "${_aify_service:-}" ] && [ -z "${_aify_channel:-}" ]; then
+  printf "Service '%s' has no declared Claude channel. Re-register it with the updated service installer, then re-render the launcher.\n" "$_aify_service" >&2
+  exit 78
+fi
+
+# Registry-only renders may have no channel, and a service need not declare override aliases.
 text="${text//@@ENDPOINT_OVERRIDE_FRAME@@/}"
 text="${text//@@CLAUDE_CHANNEL_PLAN_B64@@/}"
 

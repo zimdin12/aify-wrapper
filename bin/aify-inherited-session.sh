@@ -12,8 +12,8 @@
 # agent would report itself running in the first one's terminal.
 
 AIFY_SESSION_MARKERS="AIFY_AGENT_LEASE CLAUDE_CODE_CHILD_SESSION"
-AIFY_NEVER_INHERITED_BY_A_START="AIFY_START_INTENT AIFY_CHANNEL_ROUTE AIFY_SESSION_HANDLE AIFY_FORK_FROM_HANDLE CLAUDE_SESSION_ID CODEX_THREAD_ID HERMES_SESSION_ID HERMES_SESSION PI_SESSION_ID OMP_SESSION_ID AIFY_PI_SESSION_ID"
-AIFY_NAMES_THE_SESSION="AIFY_AGENT_ID AIFY_COMMS_AGENT_ID AIFY_AGENT_ROLE AIFY_COMMS_AGENT_ROLE AIFY_AGENT_CWD AIFY_SESSION_MODE AIFY_TERMINAL_ID AIFY_MANAGED_VIA_WRAPPER AIFY_MANAGED_MODEL AIFY_MANAGED_EFFORT AIFY_DEFINITION_INCARNATION AIFY_DEFINITION_REVISION AIFY_HERMES_FRESH_CONTEXT"
+AIFY_NEVER_INHERITED_BY_A_START="AIFY_START_INTENT AIFY_CHANNEL_ROUTE AIFY_SESSION_HANDLE AIFY_FORK_FROM_HANDLE CLAUDE_SESSION_ID CODEX_THREAD_ID HERMES_SESSION_ID HERMES_SESSION PI_SESSION_ID OMP_SESSION_ID AIFY_PI_SESSION_ID AIFY_LAUNCH_SERVICE AIFY_LAUNCH_ENDPOINT AIFY_LAUNCH_MCP_TRANSPORT"
+AIFY_NAMES_THE_SESSION="AIFY_AGENT_ID AIFY_AGENT_ROLE AIFY_AGENT_CWD AIFY_SESSION_MODE AIFY_TERMINAL_ID AIFY_MANAGED_VIA_WRAPPER AIFY_MANAGED_MODEL AIFY_MANAGED_EFFORT AIFY_DEFINITION_INCARNATION AIFY_DEFINITION_REVISION AIFY_HERMES_FRESH_CONTEXT"
 
 aify_forget_inherited_session() {
   local _aify_name _aify_marker="" _aify_dropped="" _aify_named="${1:-}" _aify_session_agent="" _aify_keep=""
@@ -30,7 +30,7 @@ aify_forget_inherited_session() {
   # gone by then. A start made from inside a session replaces nothing it was not told to (bin/aify-lease.sh,
   # lib/agent-lease.mjs `startIntent`). Not exported: it is this launcher's own note, not the runtime's.
   AIFY_LEASE_INSIDE_SESSION=1
-  _aify_session_agent="${AIFY_AGENT_ID:-${AIFY_COMMS_AGENT_ID:-}}"
+  _aify_session_agent="${AIFY_AGENT_ID:-}"
   # The host's values travel only to a launch of the agent this environment belongs to. An environment naming
   # a DIFFERENT agent is another agent's session, and none of it is this start's. One naming NO agent is a host
   # that composed this launch and nothing else -- dropping its mode there makes a managed worker read as a

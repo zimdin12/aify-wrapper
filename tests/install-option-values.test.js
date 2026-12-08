@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { sealedPath, withPath } from "./sealed-path.mjs";
+import { declareFixtureOwner } from "./sealed-registry.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const INSTALL = path.join(ROOT, "install.sh");
@@ -26,13 +27,14 @@ function fixture(t, client = "claude") {
   fs.mkdirSync(home);
   fs.mkdirSync(out);
   const registry = path.join(dir, "registry.json");
-  fs.writeFileSync(registry, JSON.stringify({ version: 1, services: {} }));
+  const bridge = path.join(dir, "bridge");
+  fs.writeFileSync(registry, JSON.stringify(declareFixtureOwner(declareFixtureOwner(undefined, bridge), bridge, { service: "another-service" })));
   const env = withPath({ HOME: posix(home), USERPROFILE: home, TMPDIR: dir, TEMP: dir, TMP: dir, AIFY_NO_PROMPT: "1" }, PATH);
   function run(args) {
     return spawnSync("bash", [INSTALL, ...args], { env, cwd: dir, encoding: "utf8", timeout: 120_000 });
   }
   // Actual aify-env bin/aify-env-install.mjs:92 option vector, then the safety-only scratch render destination.
-  const args = ["--client", client, "--endpoint", NOWHERE, "--registry", posix(registry), "--render-only", posix(out)];
+  const args = ["--client", client, "--service", "aify-comms", "--endpoint", NOWHERE, "--registry", posix(registry), "--render-only", posix(out)];
   function rendered() {
     const file = path.join(out, `${client}-aify`);
     assert.ok(fs.existsSync(file), "a successful installer did not write the expected scratch launcher");
@@ -69,7 +71,7 @@ for (const option of VALUED) {
   });
 }
 
-for (const option of ["--client", "--endpoint", "--mcp-transport"]) {
+for (const option of ["--client", "--endpoint", "--mcp-transport", "--service"]) {
   for (const next of ["--client", "--help"]) {
     test(`${option}: following ${next} is not consumed as its value`, (t) => {
       const f = fixture(t);
@@ -134,8 +136,8 @@ test("Hermes renders a dash-prefixed relative host repo with spaces", (t) => {
 });
 
 for (const args of [
-  ["--all", "--endpoint", NOWHERE],
-  ["--client", "claude", "--endpoint", NOWHERE, "--mcp-transport", "http"],
+  ["--all", "--service", "aify-comms", "--endpoint", NOWHERE],
+  ["--client", "claude", "--service", "aify-comms", "--endpoint", NOWHERE, "--mcp-transport", "http"],
   ["--client", "claude", "--endpoint", NOWHERE, "--service", "another-service"],
 ]) {
   test(`CONTROL: documented operator ${args.join(" ")} keeps working`, (t) => {

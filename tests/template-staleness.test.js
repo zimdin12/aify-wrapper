@@ -27,7 +27,7 @@ function render(w,{client='pi',version='1.2.3',record=true,pairs=[],env:extra={}
  if(extra.PATH!==undefined){for(const key of Object.keys(env))if(key.toUpperCase()==='PATH')delete env[key];env.PATH=extra.PATH;}
  delete env.RENDER_RECORD_DIR;if(record)env.RENDER_RECORD_DIR=w.records;
  const run=spawnSync(BASH,[path.join(w.owner,'render.sh'),template,target,
-  'ENDPOINT=http://127.0.0.2:1',`WRAPPER_DIR=${w.owner.replaceAll('\\','/')}`,`WRAPPER_VERSION=${version}`,'SERVICE_NAME=aify-comms','MCP_TRANSPORT=stdio','BRIDGE_DIR=/owned/bridge','NATIVE_BASE=/owned/base','SCRIPT_DIR=/owned/source',
+  'ENDPOINT=http://127.0.0.2:1',`WRAPPER_DIR=${w.owner.replaceAll('\\','/')}`,`WRAPPER_VERSION=${version}`,`SERVICE_NAME=${client==='claude'?'':'aify-comms'}`,'MCP_TRANSPORT=stdio','BRIDGE_DIR=/owned/bridge','NATIVE_BASE=/owned/base','SCRIPT_DIR=/owned/source',
   'HERMES_PLUGIN_PATH=','HERMES_STDIO_DIR=','HERMES_TUI_DIR=',...registryPairs('',template,{}).pairs,...pairs],{encoding:'utf8',env,timeout:30000});
  return {run,target};
 }

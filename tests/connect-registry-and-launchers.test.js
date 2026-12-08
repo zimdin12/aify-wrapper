@@ -35,10 +35,12 @@ function seed(host, services, credentials = {}) {
 
 function renderLauncher(host, name, template, record = true) {
   fs.mkdirSync(host.dest, { recursive: true });
-  const fresh = registryPairs(host.registryBytes().toString("utf8"), template, {});
+  const owner = template === "claude-aify.sh.in" ? "" : "aify-comms";
+  const fresh = registryPairs(host.registryBytes().toString("utf8"), template, {}, owner);
   const run = spawnSync("bash", [path.join(ROOT, "render.sh").split(path.sep).join("/"), template, path.join(host.dest, name).split(path.sep).join("/"),
-    "ENDPOINT=http://127.0.0.2:1", "WRAPPER_VERSION=test", "MCP_TRANSPORT=stdio", "SERVICE_NAME=aify-comms", `BRIDGE_DIR=${host.root}`,
-    `WRAPPER_DIR=${ROOT.split(path.sep).join("/")}`, "NATIVE_BASE=/n", "SCRIPT_DIR=/s", ...fresh.pairs],
+    "ENDPOINT=http://127.0.0.2:1", "WRAPPER_VERSION=test", "MCP_TRANSPORT=stdio", `SERVICE_NAME=${owner}`, `BRIDGE_DIR=${host.root}`,
+    `WRAPPER_DIR=${ROOT.split(path.sep).join("/")}`, "NATIVE_BASE=/n", "SCRIPT_DIR=/s",
+    ...(template === "hermes-aify.sh.in" ? ["HERMES_PLUGIN_PATH=", "HERMES_STDIO_DIR=", "HERMES_TUI_DIR="] : []), ...fresh.pairs],
     { encoding: "utf8", env: { ...process.env, ...(record ? { RENDER_RECORD_DIR: recordDirFor(host.registry) } : {}) } });
   assert.equal(run.status, 0, run.stderr);
   return path.join(host.dest, name);
@@ -254,7 +256,7 @@ test("install.sh records each launcher beside the registry it was built against,
   fs.mkdirSync(path.dirname(host.registry), { recursive: true });
   fs.writeFileSync(host.registry, "{\"version\":1,\"services\":{}}\n");
   const install = (...extra) => spawnSync("bash", [path.join(ROOT, "install.sh").split(path.sep).join("/"), "--client", "claude",
-    "--endpoint", "http://127.0.0.2:1", "--registry", host.registry.split(path.sep).join("/"), ...extra],
+    "--no-own-service", "--registry", host.registry.split(path.sep).join("/"), ...extra],
   { encoding: "utf8", env: { ...process.env, HOME: host.home, USERPROFILE: host.home } });
   const only = path.join(host.home, "render-only");
   assert.equal(install("--render-only", only.split(path.sep).join("/")).status, 0);
@@ -277,7 +279,7 @@ test("GIT-BASH: a launcher rendered under an MSYS path records the native target
   assert.ok(msys.startsWith("/") && msys !== native, `CONTROL: the target is spelled as git-bash spells it: ${msys}`);
   fs.mkdirSync(host.dest, { recursive: true });
   const run = spawnSync("bash", [path.join(ROOT, "render.sh").split(path.sep).join("/"), "claude-aify.sh.in", msys,
-    "ENDPOINT=http://127.0.0.2:1", "WRAPPER_VERSION=test", "MCP_TRANSPORT=stdio", "SERVICE_NAME=aify-comms", `BRIDGE_DIR=${host.root}`,
+    "ENDPOINT=http://127.0.0.2:1", "WRAPPER_VERSION=test", "MCP_TRANSPORT=stdio", "SERVICE_NAME=", `BRIDGE_DIR=${host.root}`,
     `WRAPPER_DIR=${ROOT.split(path.sep).join("/")}`, "NATIVE_BASE=/n", "SCRIPT_DIR=/s", ...registryPairs(host.registryBytes().toString("utf8"), "claude-aify.sh.in", {}).pairs],
   { encoding: "utf8", env: { ...process.env, RENDER_RECORD_DIR: recordDirFor(host.registry) } });
   assert.equal(run.status, 0, run.stderr);
@@ -309,12 +311,12 @@ test("the render record holds the template's hash, its name and the installer's 
 
 // aify-comms 0.9.11: the guided chain renders with no --mcp-transport, so the service's spec declares its transport
 // (`fixed.mcpTransport`), connect writes it into the registry entry, and re-rendering applies it over the recorded one.
-const liveTransport = (file) => (/^\s*if \[ "([a-z]+)" = "http" \]; then$/m.exec(fs.readFileSync(file, "utf8")) || [])[1];
+const liveTransport = (file) => (/^aify_owned_launch hermes "aify-comms" "(http|stdio)"/m.exec(fs.readFileSync(file, "utf8")) || [])[1];
 
 for (const [declared, expected] of [["http", "http"], [undefined, "stdio"]]) {
   test(`TRANSPORT: a spec declaring ${declared ?? "nothing"} re-renders a recorded stdio launcher as ${expected}`, async () => {
     const host = makeHost();
-    const recorded = renderLauncher(host, "claude-aify", "claude-aify.sh.in");
+    const recorded = renderLauncher(host, "hermes-aify", "hermes-aify.sh.in");
     assert.equal(liveTransport(recorded), "stdio", "CONTROL: the launcher was rendered stdio");
     const { mcpTransport: _comms, ...undeclared } = commsSpec(host).fixed;
     const spec = commsSpec(host, { fixed: declared ? { ...undeclared, mcpTransport: declared } : undeclared });
@@ -323,7 +325,7 @@ for (const [declared, expected] of [["http", "http"], [undefined, "stdio"]]) {
       const run = await runConnect(host, ["aify-comms", service.url, "--key-file", host.keyFile(KEY), ...approvals(spec)]);
       assert.equal(run.status, 0, run.stderr);
       assert.equal(parseRegistry(host.registryBytes().toString("utf8")).registry.services["aify-comms"].mcpTransport, declared);
-      assert.match(run.stdout, /launcher claude-aify: re-rendered/);
+      assert.match(run.stdout, /launcher hermes-aify: re-rendered/);
       assert.equal(liveTransport(recorded), expected);
       // Re-rendered again, the record holds one transport, not one more per pass (review of 48f276ba).
       for (let pass = 0; pass < 2; pass += 1) rerenderLaunchers({ dest: host.dest, registryPath: host.registry, wrapperRoot: ROOT });

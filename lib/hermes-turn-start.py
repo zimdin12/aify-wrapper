@@ -3,7 +3,7 @@
 WHERE. Hermes (d923a5eb487) fires pre_llm_call once per turn, before the model is called, channel turns included, and
 adds what a callback returns, {"context": text} or a str, to that turn's user message, never the system prompt
 (agent/turn_context.py _collect_pre_llm_call_context). Hermes runs hooks only for plugins listed in `plugins.enabled`,
-so this rides on the aify-comms plugin hermes-aify already enables: hermes-aify names this file in
+so this rides on the service plugin hermes-aify already enables: hermes-aify names this file in
 AIFY_TURN_START_HERMES_PLUGIN, and that plugin's loader hands it the PluginContext.
 
 WHAT. It runs the one implementation, bin/aify-turn-start.mjs, with the turn's session id and folder on stdin as Claude

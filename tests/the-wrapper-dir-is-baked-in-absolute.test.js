@@ -17,6 +17,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { definitionsEnv, readerWrapper } from "./definition-reader-wrapper.mjs";
+import { declaredChannelPair, ownedArgs } from "./sealed-registry.mjs";
 import { RUNTIME_COMMANDS, sealedPath, withPath } from "./sealed-path.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -32,7 +33,7 @@ const DEFINITION = { version: 1, agent: { id: "lead", name: "Lead", role: "revie
 function install(cwd, wrapperArg, env = process.env) {
   const out = tmp("wrapdir-out");
   const run = spawnSync("bash", [INSTALL, "--client", "claude", "--endpoint", NOWHERE, "--render-only", posix(out),
-    "--bridge-dir", posix(tmp("wrapdir-bridge")), "--registry", posix(path.join(tmp("wrapdir-reg"), "services.json")),
+    "--bridge-dir", posix(tmp("wrapdir-bridge")), ...ownedArgs(),
     "--wrapper-dir", wrapperArg], { cwd, env, encoding: "utf8", timeout: 120_000 });
   return { run, launcher: path.join(out, "claude-aify") };
 }
@@ -116,7 +117,7 @@ test("a --wrapper-dir that does not exist is refused before any launcher is writ
 
 test("render.sh refuses a relative or empty WRAPPER_DIR, and takes an absolute one", () => {
   const pairs = ["ENDPOINT=x", "REGISTRY_FINGERPRINT=fp", "SERVICE_NAME=aify-comms", "WRAPPER_VERSION=0", "NATIVE_BASE=/b",
-    "SCRIPT_DIR=/b", "MCP_TRANSPORT=stdio", "BRIDGE_DIR=/b/mcp/stdio", "STRICT_EXTRA_MCP_B64=", "SESSION_MCP_B64=", "SESSION_HTTP_B64="];
+    "SCRIPT_DIR=/b", "MCP_TRANSPORT=stdio", "BRIDGE_DIR=/b/mcp/stdio", "STRICT_EXTRA_MCP_B64=", "SESSION_MCP_B64=", "SESSION_HTTP_B64=", declaredChannelPair(os.tmpdir())];
   const render = (wrapperDir) => {
     const out = path.join(tmp("wrapdir-render"), "claude-aify");
     const r = spawnSync("bash", [RENDER, "claude-aify.sh.in", posix(out), ...pairs, `WRAPPER_DIR=${wrapperDir}`], { encoding: "utf8", timeout: 120_000 });

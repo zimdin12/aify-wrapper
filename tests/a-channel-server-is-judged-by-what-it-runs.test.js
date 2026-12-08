@@ -12,8 +12,12 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { withOurChannel } from "../lib/channel-policy.mjs";
-import { CHANNEL_SERVER, channelServers, decideRoute, entryScript, ownRoute, PLUGIN_ENTRY, PLUGIN_ID,
-  USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+import { channelServers as channelServersDeclared, decideRoute as decideRouteDeclared, entryScript, ownRoute, PLUGIN_ENTRY, PLUGIN_ID, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+
+const CHANNEL_SERVER = "aify-comms-channel";
+const fixtureChannel = { server: CHANNEL_SERVER, plugin: "aify-channel@aify-local" };
+const channelServers = (servers, server = CHANNEL_SERVER) => channelServersDeclared(servers, server);
+const decideRoute = facts => decideRouteDeclared({ channel: fixtureChannel, ...facts });
 
 const GATED = "export const CHANNEL_PRODUCER_GATE = 1;\n";
 const BRIDGE = path.join("/b", "mcp", "stdio");

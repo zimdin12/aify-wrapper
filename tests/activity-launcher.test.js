@@ -7,6 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { includePinnedEnv } from './pinned-env-fixture.mjs';
+import { ownedArgs } from './sealed-registry.mjs';
+import { ownerEnv } from './private-credential.mjs';
 
 console.log(JSON.stringify({ worker: 'activity-launcher', node: process.version, executable: process.execPath }));
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -17,15 +19,14 @@ const shellPath = p => WIN ? spawnSync(bash, ['-c', 'cygpath -u "$1"', '_', p], 
 const body = { session_id: 'real-input-session', cwd: 'C:/owned project', tool_name: 'Read', tool_use_id: 'call-1', tool_input: { file_path: 'file.txt', contents: 'SECRET-CONTENT' } };
 function fixture({ enabled = '1', managed = false, claimed = false, rewrite = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'activity native space '));
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC)$/i.test(k)));
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC)$/i.test(k))), ...ownerEnv() };
   for (const k of ['HOME', 'USERPROFILE', 'TEMP', 'TMP', 'TMPDIR', 'APPDATA', 'LOCALAPPDATA', 'HERMES_HOME']) env[k] = dir;
   const out = path.join(dir, 'out'), bridge = path.join(dir, 'bridge'), wrapper = path.join(dir, 'wrapper with spaces'), stubs = path.join(dir, 'stubs');
   for (const d of [out, bridge, wrapper, stubs]) fs.mkdirSync(d);
-  for (const file of ['bin/aify-input-boundary.sh', 'bin/aify-claude-channel.sh', 'bin/aify-tool-event.mjs', 'bin/aify-tool-hook-json.sh', 'bin/aify-herdr-state.sh', 'bin/aify-herdr-pane.mjs', 'bin/aify-herdr-launch.sh', ...fs.readdirSync(path.join(ROOT, 'lib')).filter(n => n.endsWith('.mjs')).map(n => `lib/${n}`)]) {
+  for (const file of ['bin/aify-input-boundary.sh', 'bin/aify-claude-channel.sh', 'bin/aify-session-mcp.mjs', 'bin/aify-tool-event.mjs', 'bin/aify-tool-hook-json.sh', 'bin/aify-herdr-state.sh', 'bin/aify-herdr-pane.mjs', 'bin/aify-herdr-launch.sh', ...fs.readdirSync(path.join(ROOT, 'lib')).filter(n => n.endsWith('.mjs')).map(n => `lib/${n}`)]) {
     const to = path.join(wrapper, file); fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(path.join(ROOT, file), to);
   }
   includePinnedEnv(wrapper);
-  const registry = path.join(dir, 'registry'); fs.writeFileSync(registry, '');
   const channel = path.join(bridge, 'claude-channel.js'); fs.writeFileSync(channel, '// owned installed channel specimen\n');
   fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ mcpServers: { 'aify-comms-channel': { command: 'node', args: [channel] } } }));
   const settings = path.join(dir, 'settings.json');
@@ -42,7 +43,7 @@ function fixture({ enabled = '1', managed = false, claimed = false, rewrite = fa
   fs.writeFileSync(path.join(stubs, 'pane'), `printf '{"exe":"herdr","args":["pane","%s"]}\\n' "$1" >> "$ACTIVITY_TRACE"\nif [ "$1" = list ]; then printf '%s' '{"result":{"panes":[{"pane_id":"wA:pB","terminal_id":"owned-terminal"}]}}'; fi\n`);
   Object.assign(env, { HERDR_BIN_PATH: bash, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`, ACTIVITY_TRACE: trace });
   if (claimed) Object.assign(env, { HERDR_ENV: '1', HERDR_PANE_ID: 'wA:pB', HERDR_WORKSPACE_ID: 'wA' });
-  const rendered = spawnSync(bash, [native(path.join(ROOT, 'install.sh')), '--client', 'claude', '--endpoint', 'http://127.0.0.2:1', '--registry', native(registry), '--render-only', native(out), '--bridge-dir', shellPath(bridge), '--wrapper-dir', shellPath(wrapper)], { env, encoding: 'utf8', timeout: 120000 });
+  const rendered = spawnSync(bash, [native(path.join(ROOT, 'install.sh')), '--client', 'claude', '--endpoint', 'http://127.0.0.2:1', ...ownedArgs({ bridge }), '--render-only', native(out), '--bridge-dir', shellPath(bridge), '--wrapper-dir', shellPath(wrapper)], { env, encoding: 'utf8', timeout: 120000 });
   assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
   const started = spawnSync(bash, [native(path.join(out, 'claude-aify')), '--aify-agent', 'probe', '--aify-ignore-definition'], { env, encoding: 'utf8', timeout: 60000 });
   assert.equal(started.status, 0, started.stdout + started.stderr);

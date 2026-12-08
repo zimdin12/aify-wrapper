@@ -231,7 +231,8 @@ function launch(registry, { withKey = true, env = {}, again = null, first = "", 
     "#!/bin/sh",
     "n=0",
     'while [ $# -gt 0 ]; do',
-    '  case "$1" in --mcp-config=*) n=$((n+1)); _f="${1#--mcp-config=}"' + `; cp "$_f" "${posix(captured)}.$n.json"; printf '%s\\n' "$_f" > "${posix(captured)}.$n.path" ;; esac`,
+    '  case "$1" in --mcp-config=*) _f="${1#--mcp-config=}" ;; --mcp-config) _f="$2"; shift ;; *) _f="" ;; esac',
+    `  if [ -n "$_f" ]; then n=$((n+1)); cp "$_f" "${posix(captured)}.$n.json"; printf '%s\\n' "$_f" > "${posix(captured)}.$n.path"; fi`,
     "  shift",
     "done",
     first,
@@ -304,12 +305,11 @@ test("stdio and HTTP session servers share the one file, and strict mode carries
   const both = { version: 1, services: { "aify-comms": COMMS, "aify-dashboard": HTTP, "aify-other": stdioToo } };
   const { configs, dir } = launch(both);
   assert.equal(configs.length, 1, JSON.stringify(configs));
-  assert.deepEqual(Object.keys(configs[0].config.mcpServers).sort(), ["aify-dashboard", "aify-other"]);
+  assert.deepEqual(Object.keys(configs[0].config.mcpServers).sort(), ["aify-comms-channel", "aify-dashboard", "aify-other"]);
   assert.equal(configs[0].config.mcpServers["aify-other"].command, "node");
   fs.rmSync(dir, { recursive: true, force: true });
   const strict = launch(both, { env: { AIFY_CLAUDE_STRICT_MCP: "1" } });
-  assert.equal(strict.configs.some(({ config }) => "aify-dashboard" in config.mcpServers || "aify-other" in config.mcpServers), false,
-    JSON.stringify(strict.configs));
+  assert.deepEqual(strict.configs.map(({ config }) => Object.keys(config.mcpServers).sort()), [["aify-comms", "aify-comms-channel"]]);
   fs.rmSync(strict.dir, { recursive: true, force: true });
 });
 

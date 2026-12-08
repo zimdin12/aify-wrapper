@@ -16,6 +16,17 @@ aify_json_scalar_safe() {
   return 0
 }
 
+# Resolve once before checking or starting; registry-only mode has no owned launch facts.
+aify_owned_launch() {
+  unset AIFY_LAUNCH_SERVICE AIFY_LAUNCH_ENDPOINT AIFY_LAUNCH_MCP_TRANSPORT
+  export -n HARNESS_BAKED_ENDPOINT
+  if [ -z "$2" ]; then HARNESS_ENDPOINT=""; return 0; fi
+  aify_resolve_endpoint_override "$1" "${4:--|-}" "$5" || return 78
+  aify_json_scalar_safe HARNESS_ENDPOINT "$HARNESS_ENDPOINT" || return 78
+  case "$3" in http|stdio) ;; *) _aify_input_refused 'MCP transport' 'value'; return 78 ;; esac
+  export AIFY_LAUNCH_SERVICE="$2" AIFY_LAUNCH_ENDPOINT="$HARNESS_ENDPOINT" AIFY_LAUNCH_MCP_TRANSPORT="$3"
+}
+
 # A declared ordered list is literal data. An explicitly set endpoint, including empty, always wins.
 aify_resolve_endpoint_override() {
   [ "${HARNESS_ENDPOINT+x}" != x ] || return 0

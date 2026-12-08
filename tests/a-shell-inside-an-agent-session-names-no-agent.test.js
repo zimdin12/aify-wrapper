@@ -105,10 +105,9 @@ test("one agent's shell starting ANOTHER agent hands it none of this session's v
   assert.match(said, /this shell belongs to source-agent .* and this start names target-agent, so it inherits nothing of that session/);
   // CONTROL: the same shell naming its OWN agent keeps them, which is the host-composed launch above.
   assert.equal(forget(xsShell, "source-agent").left.AIFY_TERMINAL_ID, "term-77");
-  // A session whose id is only in AIFY_COMMS_AGENT_ID is matched the same way.
+  // A service's former alias is no longer an ownership input.
   const commsId = { AIFY_COMMS_AGENT_ID: "managed-agent", AIFY_TERMINAL_ID: "term-9", AIFY_AGENT_LEASE: "5" };
-  assert.equal(forget(commsId, "managed-agent").left.AIFY_TERMINAL_ID, "term-9");
-  assert.equal(forget(commsId, "other").left.AIFY_TERMINAL_ID, "<unset>");
+  assert.equal(forget(commsId, "managed-agent").left.AIFY_TERMINAL_ID, forget(commsId, "other").left.AIFY_TERMINAL_ID);
   // An environment that names NO agent belongs to nobody else: it is a host that composed this launch, and its
   // mode is kept. Dropping it made a managed worker read as a person at a terminal, so its start replaced the
   // live instance -- caught by the launcher tests, not by this one, when the rule above was first written.

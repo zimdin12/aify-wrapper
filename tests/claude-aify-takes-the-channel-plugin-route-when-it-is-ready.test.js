@@ -88,6 +88,13 @@ function run(files, { args = ["--safe", "do x"], env = {}, missingHelper = false
   return { ...result, config };
 }
 
+test("a launch that names its own MCP config cannot replace the declared channel", () => {
+  const { run: r, args } = run(ROUTE_MODULES, { args: ["--safe", "--mcp-config=/x.json"] });
+  assert.equal(r.status, 78, r.stderr);
+  assert.match(r.stderr, /arguments name MCP servers.*independently of the declaration/);
+  assert.deepEqual(args, []);
+});
+
 const DEV = ["--dangerously-load-development-channels", "server:aify-comms-channel"];
 const PLUGIN = ["--channels", "plugin:aify-channel@aify-local"];
 
@@ -157,11 +164,15 @@ test("the development server configured, no plugin: the development channel, and
   assert.equal(started.AIFY_CHANNEL_ROUTE, "dev");
 });
 
-test("no channel server configured and no plugin: refused with the repair, and Claude never starts", () => {
-  const { run: r, args } = run(ROUTE_MODULES);
+test("a declared development provider missing on disk refuses without starting Claude", t => {
+  const { registry, script } = declaredFixture(t);
+  const healthy = run(ROUTE_MODULES, { registry });
+  assert.equal(healthy.run.status, 0, healthy.run.stderr);
+  assert.equal(healthy.started.AIFY_CHANNEL_ROUTE, "dev");
+  fs.unlinkSync(script);
+  const { run: r, args } = run(ROUTE_MODULES, { registry });
   assert.equal(r.status, 78, r.stderr);
-  assert.match(r.stderr, /would start with no channel: no aify-comms-channel server is configured/);
-  assert.match(r.stderr, /Re-run the service's installer/);
+  assert.match(r.stderr, /declared channel refused:.*missing/);
   assert.deepEqual(args, [], "claude was started");
 });
 
@@ -172,28 +183,16 @@ test("ready: --channels with the plugin, the route and the endpoint exported for
   assert.match(args[2], /^--/, "a flag follows the channel's one value");
   assert.ok(!args.includes("--dangerously-load-development-channels"), args.join(" "));
   assert.equal(started.AIFY_CHANNEL_ROUTE, "plugin");
-  assert.equal(started.AIFY_SERVER_URL, "http://127.0.0.2:1");
-  assert.equal(started.CLAUDE_MCP_SERVER_URL, "http://127.0.0.2:1");
-});
-
-test("strict mode on a bridge without claude-channel.js: refused with the repair, and Claude never starts", () => {
-  const partial = { ...ROUTE_MODULES, "bridge/claude-channel-plugin.mjs": GATED_BRIDGE["bridge/claude-channel-plugin.mjs"], ...userScopeServer() };
-  const { run: r, args } = run(partial, { env: { AIFY_CLAUDE_STRICT_MCP: "1" } });
-  assert.equal(r.status, 78, r.stderr);
-  assert.match(r.stderr, /strict mode runs .*claude-channel\.js, which is missing/);
-  assert.deepEqual(args, [], "claude was started");
-  const healthy = run({ ...ROUTE_MODULES, ...GATED_BRIDGE, ...userScopeServer() }, { env: { AIFY_CLAUDE_STRICT_MCP: "1" } });
-  assert.equal(healthy.run.status, 0, healthy.run.stderr);
-  assert.deepEqual(healthy.args.slice(0, 2), DEV, "the same strict launch with the script keeps the development channel");
+  assert.equal(started.AIFY_CHANNEL_SERVICE, "aify-comms");
+  assert.equal(started.AIFY_CHANNEL_ENDPOINT, "http://127.0.0.2:1");
 });
 
 test("every channel refusal exits with the launcher's HARNESS_EXIT_CONFIG, not a separate 78", (t) => {
   const { registry, env } = declaredFixture(t);
   const invalidRoute = { ...ROUTE_MODULES, "wrapper/lib/channel-route-cli.mjs": 'process.stdout.write("none\\nfixture refusal\\n");\n' };
   const cases = [
-    ["no channel server", ROUTE_MODULES, {}],
-    ["strict mode without its channel script", { ...ROUTE_MODULES, ...userScopeServer() }, { env: { AIFY_CLAUDE_STRICT_MCP: "1" } }],
-    ["a declared route the CLI cannot read", {}, { registry, env }],
+    ["a declared route with no channel helper", ROUTE_MODULES, { registry, env, missingHelper: true }],
+    ["a declared route the CLI cannot read", { ...ROUTE_MODULES, "wrapper/lib/channel-route-cli.mjs": 'import "./missing-reader.mjs";\n' }, { registry, env }],
     ["a declared route the CLI refuses", invalidRoute, { registry, env }],
   ];
   for (const [name, files, opts] of cases) {
@@ -203,9 +202,8 @@ test("every channel refusal exits with the launcher's HARNESS_EXIT_CONFIG, not a
 });
 
 for (const [name, files, opts] of [
-  ["the user-scope server runs a channel that predates the gate", { ...READY, "bridge/old-channel/claude-channel.js": "// old\n", ...userScopeServer("old-channel/claude-channel.js") }, {}],
+  ["the declared development provider predates the gate", { ...READY, "bridge/claude-channel.js": "// old\n" }, {}],
   ["strict mode, which supplies its own channel server", READY, { env: { AIFY_CLAUDE_STRICT_MCP: "1" } }],
-  ["the arguments bring their own MCP config", READY, { args: ["--safe", "--mcp-config=/x.json", "do x"] }],
 ]) {
   test(`ready, but ${name}: the development channel`, { skip: ONLY_WINDOWS }, () => {
     const { run: r, args, started, config } = run(files, opts);

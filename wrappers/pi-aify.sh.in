@@ -88,11 +88,8 @@ HARNESS_REGISTRY_FINGERPRINT="@@REGISTRY_FINGERPRINT@@"
 export HARNESS_WRAPPER_VERSION="$HARNESS_WRAPPER_VERSION"
 export HARNESS_REGISTRY_FINGERPRINT="$HARNESS_REGISTRY_FINGERPRINT"
 . "$AIFY_WRAPPER_DIR_FWD/bin/aify-input-boundary.sh" || exit 78
-if [ -n "@@ENDPOINT_OVERRIDE_FRAME@@" ]; then
-  aify_resolve_endpoint_override default "@@ENDPOINT_OVERRIDE_FRAME@@" "@@ENDPOINT@@" || exit 78
-fi
-HARNESS_ENDPOINT="${HARNESS_ENDPOINT-${AIFY_COMMS_URL:-@@ENDPOINT@@}}"
-aify_json_scalar_safe HARNESS_ENDPOINT "$HARNESS_ENDPOINT" || exit 78
+HARNESS_BAKED_ENDPOINT="@@ENDPOINT@@"
+aify_owned_launch default "@@SERVICE_NAME@@" stdio "@@ENDPOINT_OVERRIDE_FRAME@@" "$HARNESS_BAKED_ENDPOINT" || exit 78
 aify_json_scalar_safe AIFY_WRAPPER_DIR_FWD "$AIFY_WRAPPER_DIR_FWD" || exit 78
 HARNESS_IDENTITY="${HARNESS_IDENTITY:-${AIFY_AGENT_ID:-}}"
 HARNESS_ROLE="${HARNESS_ROLE:-${AIFY_AGENT_ROLE:-}}"
@@ -251,7 +248,6 @@ fi
 # Symmetric env-var for future pi turn hooks (omp does not currently expose user-prompt-submit/stop
 # hook surfaces, but exposing the service URL means a future omp hook surface — or operator-written
 # tooling that wraps pi-aify — can call /turn-start /turn-end without additional setup).
-export AIFY_COMMS_URL="$HARNESS_ENDPOINT"
 
 # Session-mode resolution: explicit flag/env > TTY auto-detect.
 # Same contract as claude-aify; works on Ubuntu bash and Git Bash for
@@ -310,8 +306,8 @@ fi
 # argument loop, above every probe; claude's report sits at line 231 with its first request at 298.
 # This one grew a session-state probe at 200 while its report stayed at 247, and nothing compared them.
 if [ "${HARNESS_CHECK:-false}" != true ] \
-  && [ "$PI_AIFY_STANDALONE" != true ] && [ -n "$PI_AIFY_AGENT_ID" ] && [ -n "${AIFY_COMMS_URL:-}" ]; then
-  AIFY_WATCHDOG_URL="${AIFY_COMMS_URL%/}/api/v1/agents/${PI_AIFY_AGENT_ID}/pi-session-state"
+  && [ "$PI_AIFY_STANDALONE" != true ] && [ -n "$PI_AIFY_AGENT_ID" ] && [ -n "${HARNESS_ENDPOINT:-}" ]; then
+  AIFY_WATCHDOG_URL="${HARNESS_ENDPOINT%/}/api/v1/agents/${PI_AIFY_AGENT_ID}/pi-session-state"
   AIFY_WATCHDOG_HEADERS=()
   if [ -n "${AIFY_API_KEY:-}" ]; then
     AIFY_WATCHDOG_HEADERS+=("-H" "X-API-Key: ${AIFY_API_KEY}")

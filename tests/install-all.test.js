@@ -20,7 +20,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { HARNESS_CLIENTS, RUNTIME_COMMANDS, sealedPath } from "./sealed-path.mjs";
-import { emptyRegistry } from "./sealed-registry.mjs";
+import { ownedRegistry } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
@@ -54,7 +54,7 @@ test("SEAL CONTROL: the runtime names the seal keeps out are derived, including 
 });
 
 function runInstall({ PATH: sealedPath, args, overrides = {} }) {
-  return spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), ...args], {
+  return spawnSync("bash", [INSTALL, "--registry", ownedRegistry(), ...args], {
     encoding: "utf8",
     env: { ...overrides, PATH: sealedPath, HOME: os.tmpdir().replace(/\\/g, "/") },
     // A budget above what the render costs under a full suite, not alone. Measured by the dashboard maintainer
@@ -68,7 +68,7 @@ test("SEAL CONTROL: with no stub runtimes, nothing is found", () => {
   // The negative control. Every assertion below rests on the seal actually excluding this machine's
   // real claude, codex and hermes — and a seal that leaked would make the skip assertions vacuous.
   const { dir, PATH: p, out } = sealed([]);
-  const res = runInstall({ PATH: p, args: ["--all", "--endpoint", NOWHERE, "--render-only", out] });
+  const res = runInstall({ PATH: p, args: ["--all", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out] });
   assert.equal(res.status, 127, `expected 127, got ${res.status}\n${res.stdout}\n${res.stderr}`);
   for (const client of ["claude", "codex", "hermes", "pi"]) {
     assert.match(res.stdout, new RegExp(`skipped ${client}:`), `${client} was not named as skipped`);
@@ -80,7 +80,7 @@ test("SEAL CONTROL: with no stub runtimes, nothing is found", () => {
 test("SEAL CONTROL: with a stub runtime, it IS found", () => {
   // The positive control. A probe that cannot return FOUND cannot be trusted when it returns MISSING.
   const { dir, PATH: p, out } = sealed(["claude"]);
-  const res = runInstall({ PATH: p, args: ["--all", "--endpoint", NOWHERE, "--render-only", out] });
+  const res = runInstall({ PATH: p, args: ["--all", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out] });
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
   assert.ok(fs.existsSync(path.join(out, "claude-aify")), "claude-aify was not written");
   fs.rmSync(dir, { recursive: true, force: true });
@@ -93,7 +93,7 @@ for (const runtime of ["omp", "pi"]) {
     const marker = path.join(dir, "runtime-started");
     // If presence probing starts the CLI, both its marker and nonzero status expose that defect.
     fs.writeFileSync(path.join(stubs, runtime), `#!/bin/sh\nprintf started > '${marker.replace(/\\/g, "/")}'\nexit 91\n`);
-    const res = runInstall({ PATH: p, args: ["--all", "--endpoint", NOWHERE, "--render-only", out],
+    const res = runInstall({ PATH: p, args: ["--all", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out],
       overrides: { AIFY_PI_COMMAND: "pi", PI_COMMAND: "pi" }, // installer overrides must not redefine omp's default
     });
     assert.equal(fs.existsSync(marker), false, "probing executed a runtime");
@@ -119,8 +119,8 @@ test("an underivable template reports invalid through the CLI and installer with
   });
   assert.equal(rows.status, 0, rows.stderr);
   assert.equal(rows.stdout, "pi\tinvalid\t\t<invalid>\n");
-  const res = spawnSync("bash", [path.join(stage, "install.sh"), "--all", "--endpoint", NOWHERE,
-    "--registry", emptyRegistry(), "--render-only", out], {
+  const res = spawnSync("bash", [path.join(stage, "install.sh"), "--all", "--service", "aify-comms", "--endpoint", NOWHERE,
+    "--registry", ownedRegistry(), "--render-only", out], {
     encoding: "utf8", env: { PATH: p, HOME: dir.replace(/\\/g, "/") }, timeout: 30_000,
   });
   assert.equal(res.status, 127, `${res.stdout}\n${res.stderr}`);
@@ -131,7 +131,7 @@ test("an underivable template reports invalid through the CLI and installer with
 
 test("installs one launcher per runtime present, and names every runtime absent", () => {
   const { dir, PATH: p, out } = sealed(["claude", "omp"]);
-  const res = runInstall({ PATH: p, args: ["--all", "--endpoint", NOWHERE, "--render-only", out] });
+  const res = runInstall({ PATH: p, args: ["--all", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out] });
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
 
   const written = fs.readdirSync(out).sort();
@@ -150,7 +150,7 @@ test("every launcher --all writes is valid bash carrying no placeholder", () => 
   // --all renders through the same path as --client, and this is the assertion that would catch it
   // diverging: a per-client value leaking across clients shows up as an unsubstituted token.
   const { dir, PATH: p, out } = sealed(["claude", "hermes", "omp"]);
-  const res = runInstall({ PATH: p, args: ["--all", "--endpoint", NOWHERE, "--render-only", out] });
+  const res = runInstall({ PATH: p, args: ["--all", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out] });
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
   for (const name of fs.readdirSync(out)) {
     const file = path.join(out, name);
@@ -164,7 +164,7 @@ test("hermes' computed extras do NOT leak into another client's launcher", () =>
   // Under --client each run was a fresh process, so per-client extras could not cross. Under --all
   // they share one, and hermes is the only client that appends any.
   const { dir, PATH: p, out } = sealed(["hermes", "omp"]);
-  runInstall({ PATH: p, args: ["--all", "--endpoint", NOWHERE, "--render-only", out] });
+  runInstall({ PATH: p, args: ["--all", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out] });
   const pi = fs.readFileSync(path.join(out, "pi-aify"), "utf8");
   assert.doesNotMatch(pi, /hermes-aify-plugin/, "a hermes-only value reached the pi launcher");
   fs.rmSync(dir, { recursive: true, force: true });
@@ -181,7 +181,7 @@ test("hermes' plugin path is baked in the form a native runtime reads", () => {
     ? spawnSync("bash", ["-c", 'cygpath -u "$1"', "_", root], { encoding: "utf8" }).stdout.trim()
     : root;
   assert.match(msys, process.platform === "win32" ? /^\// : /./, "control: the root is given in the form the chain gives it");
-  const res = runInstall({ PATH: p, args: ["--client", "hermes", "--endpoint", NOWHERE, "--host-repo", msys, "--render-only", out] });
+  const res = runInstall({ PATH: p, args: ["--client", "hermes", "--service", "aify-comms", "--endpoint", NOWHERE, "--host-repo", msys, "--render-only", out] });
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
   const baked = fs.readFileSync(path.join(out, "hermes-aify"), "utf8").match(/^AIFY_HERMES_PLUGIN_PATH="(.*)"$/m)?.[1];
   assert.equal(baked?.toLowerCase(), `${root.replace(/\\/g, "/")}/integrations/hermes-aify-plugin`.toLowerCase());
@@ -190,7 +190,7 @@ test("hermes' plugin path is baked in the form a native runtime reads", () => {
 
 test("--all and --client together are refused rather than silently preferring one", () => {
   const { dir, PATH: p, out } = sealed(["claude"]);
-  const res = runInstall({ PATH: p, args: ["--all", "--client", "claude", "--endpoint", NOWHERE, "--render-only", out] });
+  const res = runInstall({ PATH: p, args: ["--all", "--client", "claude", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out] });
   assert.equal(res.status, 78);
   assert.match(res.stderr, /mutually exclusive/);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -209,7 +209,7 @@ test("--render-only writes ONLY into the directory it was given", () => {
   // ~/.local/bin, register an MCP server, or mutate any environment.
   const { dir, PATH: p, out } = sealed(["claude", "codex"]);
   const localBin = path.join(dir, "home", ".local", "bin");
-  const res = runInstall({ PATH: p, args: ["--all", "--endpoint", NOWHERE, "--render-only", out] });
+  const res = runInstall({ PATH: p, args: ["--all", "--service", "aify-comms", "--endpoint", NOWHERE, "--render-only", out] });
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
   assert.equal(fs.existsSync(localBin), false, "--render-only reached a real install directory");
   assert.deepEqual(fs.readdirSync(out).sort(), ["claude-aify", "codex-aify"]);

@@ -17,17 +17,18 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { emptyRegistry } from "./sealed-registry.mjs";
+import { declareFixtureOwner, ownedRegistry } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
 const ENDPOINT = "http://10.20.30.40:8800";
 const posix = (p) => p.split(String.fromCharCode(92)).join("/");
 
-function render(extraArgs = [], registry = emptyRegistry()) {
+const defaultRegistry = ownedRegistry();
+function render(extraArgs = [], registry = defaultRegistry) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-transport-"));
   const r = spawnSync("bash", [
-    INSTALL, "--registry", registry, "--client", "claude", "--endpoint", ENDPOINT, "--render-only", posix(dir), ...extraArgs,
+    INSTALL, "--registry", registry, "--client", "claude", "--service", "aify-comms", "--endpoint", ENDPOINT, "--render-only", posix(dir), ...extraArgs,
   ], { encoding: "utf8", timeout: 120_000 });
   assert.equal(r.status, 0, `render failed: ${r.stdout}${r.stderr}`);
   return fs.readFileSync(path.join(dir, "claude-aify"), "utf8");
@@ -70,7 +71,7 @@ for (const transport of ["carrier-pigeon", "sse"]) {
   test(`an unknown transport (${transport}) is refused rather than silently defaulting`, () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-transport-bad-"));
     const r = spawnSync("bash", [
-      INSTALL, "--registry", emptyRegistry(), "--client", "claude", "--endpoint", ENDPOINT, "--render-only", posix(dir),
+      INSTALL, "--registry", defaultRegistry, "--client", "claude", "--service", "aify-comms", "--endpoint", ENDPOINT, "--render-only", posix(dir),
       "--mcp-transport", transport,
     ], { encoding: "utf8", timeout: 120_000 });
     assert.equal(r.status, 78, "a bad transport is a configuration error, not a silent default");
@@ -82,7 +83,8 @@ for (const transport of ["carrier-pigeon", "sse"]) {
 function declaring(transport) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-transport-reg-"));
   const file = path.join(dir, "services.json");
-  fs.writeFileSync(file, JSON.stringify({ version: 1, services: { "aify-comms": { endpoint: ENDPOINT, mcpTransport: transport } } }));
+  const input = declareFixtureOwner({ version: 1, services: { "aify-comms": { endpoint: ENDPOINT, mcpTransport: transport } } }, dir);
+  fs.writeFileSync(file, JSON.stringify(declareFixtureOwner(input, dir, { service: "other-svc" })));
   return posix(file);
 }
 

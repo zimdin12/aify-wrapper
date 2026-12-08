@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { endpointInFile, endpointInstalledAt } from "../lib/installed-endpoint.mjs";
-import { emptyRegistry } from "./sealed-registry.mjs";
+import { ownedRegistry } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
@@ -42,9 +42,9 @@ function sealedEnv(home = tmp()) {
   return { ...env, HOME: posix(home), USERPROFILE: home, AIFY_NO_PROMPT: "1" };
 }
 
-function install(dest, args, { registry = emptyRegistry(), env = sealedEnv() } = {}) {
+function install(dest, args, { registry = ownedRegistry(), env = sealedEnv() } = {}) {
   const sealing = registry === null ? [] : ["--registry", registry];
-  return spawnSync("bash", [INSTALL, ...sealing, "--client", "claude", "--dest", posix(dest), "--bridge-dir", posix(tmp()), "--wrapper-dir", posix(wrapperWithReader()), ...args], {
+  return spawnSync("bash", [INSTALL, ...sealing, "--client", "claude", "--service", "aify-comms", "--dest", posix(dest), "--bridge-dir", posix(tmp()), "--wrapper-dir", posix(wrapperWithReader()), ...args], {
     encoding: "utf8", timeout: 120_000, env,
   });
 }

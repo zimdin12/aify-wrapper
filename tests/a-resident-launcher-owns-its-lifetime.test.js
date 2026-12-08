@@ -133,7 +133,7 @@ function wrapper(client, { bridge, wrapperDir }) {
   region('AIFY_LAUNCHER_COMMON_SH="', '\n\n');
   if (client === "claude") {
     region('CLAUDE_RESUME_ID="${CLAUDE_SESSION_ID:-}"', "# Role, model and effort for the id known now");
-    region('export AIFY_RUNTIME="claude-code"', "# Expose the aify service URL");
+    region('export AIFY_RUNTIME="claude-code"', "# Agent view / background sessions OFF");
   } else if (client === "codex") {
     region("CODEX_ARGS=()", 'if [ "${AIFY_MANAGED_VIA_WRAPPER:-}" = "1" ]; then');
     region('if [ -n "$CODEX_AIFY_AGENT_ID" ]; then\n', "# Expose the aify service URL");

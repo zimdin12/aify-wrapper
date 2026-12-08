@@ -7,7 +7,7 @@ function localCitations(text){
  return [...source.matchAll(/docs\/[A-Za-z0-9_./+-]+\.md/g)].filter(match=>!/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+(?:\s+|:|\/)$/.test(source.slice(0,match.index))).map(match=>match[0]);
 }
 for(const client of HARNESS_CLIENTS)test(`${client} template's current contract citation resolves in this package`,()=>{
- const source=fs.readFileSync(path.join(ROOT,'wrappers',client+'-aify.sh.in'),'utf8'),start=source.indexOf('# ── The harness wrapper contract'),end=source.indexOf('HARNESS_ENDPOINT=',start);
+ const source=fs.readFileSync(path.join(ROOT,'wrappers',client+'-aify.sh.in'),'utf8'),start=source.indexOf('# ── The harness wrapper contract'),end=source.indexOf('HARNESS_BAKED_ENDPOINT=',start);
  assert.ok(start>=0&&end>start,'the actual contract header must be located before checking citations');
  const citations=localCitations(source.slice(start,end));assert.ok(citations.length>0,'positive control: actual contract header names a document');
  assert.ok(citations.includes(contract),'the old plan is not the current local contract');

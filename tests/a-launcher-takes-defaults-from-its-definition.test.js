@@ -27,12 +27,16 @@ import { KNOWN, launch } from "./launch-to-a-stub-runtime.mjs";
 import { ownerEnv } from "./private-credential.mjs";
 import { RUNTIME_COMMANDS, sealedPath, withPath } from "./sealed-path.mjs";
 
+import { declaredChannelPair, seedFixtureProvider } from "./sealed-registry.mjs";
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NOWHERE = "http://127.0.0.2:1";
 function render(client, dir) {
   const wrapper = readerWrapper(path.join(dir, "wrapper"));
-  const out = path.join(dir, `${client}-aify`);
+  const out = path.join(dir, `${client}-aify`), bridge = path.join(dir, "bridge");
+  if (client === "claude") seedFixtureProvider(bridge);
   execFileSync("bash", [path.join(ROOT, "render.sh"), `${client}-aify.sh.in`, out,
+    ...(client === "claude" ? [declaredChannelPair(bridge)] : []),
     `ENDPOINT=${NOWHERE}`, "REGISTRY_FINGERPRINT=test-fp", "SERVICE_NAME=aify-comms",
     "BRIDGE_DIR=/nowhere", `WRAPPER_DIR=${wrapper.replace(/\\/g, "/")}`, "WRAPPER_VERSION=0.6.0", "SCRIPT_DIR=/nowhere", "NATIVE_BASE=/nowhere",
     "MCP_TRANSPORT=stdio", "STRICT_EXTRA_MCP_B64=", "SESSION_MCP_B64=", "SESSION_HTTP_B64=", "SESSION_MCP_CODEX_B64=", "HERMES_PLUGIN_PATH=/nowhere", "HERMES_STDIO_DIR=/nowhere",
@@ -155,7 +159,7 @@ test("CLAUDE: instructions reach the runtime as an appended prompt file, on a la
 });
 
 test("CLAUDE: no instructions, no flag, and the file an earlier launch left is removed", () => {
-  const left = { "<home>/.aify/sessions/lead/instructions.txt": "the old rules" };
+  const left = { "<home>/.aify/sessions/lead/instructions.txt": { text: "the old rules", privateSession: true } };
   const r = launch("claude", ["--aify-agent", "lead"], { definitions: withInstructions("lead", ""), env: ownerEnv(), files: left });
   assert.equal(r.run.status, 0, r.run.stderr);
   assert.deepEqual([appended(r.args).file, r.args.includes("--system-prompt-snapshot")], [null, false], r.args.join(" "));
@@ -181,7 +185,7 @@ test("CLAUDE: a managed launch that cannot read its definition, or has no reader
 // stop the start, never pair two revisions. An aify-env that binds nothing gets the start it had before.
 test("CLAUDE: a managed launch takes instructions only from the revision its host admitted", () => {
   const managed = { ...ownerEnv(), AIFY_MANAGED_VIA_WRAPPER: "1", AIFY_AGENT_ID: "lead" };
-  const left = { "<home>/.aify/sessions/lead/instructions.txt": "the running session's rules" };
+  const left = { "<home>/.aify/sessions/lead/instructions.txt": { text: "the running session's rules", privateSession: true } };
   for (const [label, definitions, said] of [
     ["edited after admission", atRevision("lead", 8), /admitted at incarnation 3 revision 7, and the definition is now incarnation 3 revision 8; start it again/],
     ["unreadable after admission", { lead: "{ not json" }, /admitted at incarnation 3 revision 7, and the definition cannot be read now/],

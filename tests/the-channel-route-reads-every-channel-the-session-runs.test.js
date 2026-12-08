@@ -13,9 +13,15 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { withOurChannel } from "../lib/channel-policy.mjs";
-import { CHANNEL_SERVER, channelServers, claudeConfigPaths, configuredChannels, declaredGate, decideRoute, gateOf, PLUGIN_ENTRY,
-  PLUGIN_ID, pluginBlocker, routeHere, samePath, SUPPORTED_GATE, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
-import { namesItsOwnChannels, routeFor } from "../lib/channel-route-cli.mjs";
+import { channelServers as channelServersDeclared, claudeConfigPaths, configuredChannels as configuredChannelsDeclared, declaredGate, decideRoute as decideRouteDeclared, gateOf, PLUGIN_ENTRY, PLUGIN_ID, pluginBlocker as pluginBlockerDeclared, routeHere as routeHereDeclared, samePath, SUPPORTED_GATE, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+
+const CHANNEL_SERVER = "aify-comms-channel";
+const fixtureChannel = { server: CHANNEL_SERVER, plugin: "aify-channel@aify-local" };
+const channelServers = (servers, server = CHANNEL_SERVER) => channelServersDeclared(servers, server);
+const configuredChannels = (configs, server = CHANNEL_SERVER) => configuredChannelsDeclared(configs, server);
+const decideRoute = facts => decideRouteDeclared({ channel: fixtureChannel, ...facts });
+const pluginBlocker = facts => pluginBlockerDeclared({ channel: fixtureChannel, ...facts });
+const routeHere = facts => routeHereDeclared({ channel: fixtureChannel, ...facts });
 
 const GATED = "export const CHANNEL_PRODUCER_GATE = 1;\n";
 /** aify-comms' plugin entry declares nothing itself: it runs claude-channel.js's runChannel(). */
@@ -133,18 +139,6 @@ test("on the machine: Claude's own files, CLAUDE_CONFIG_DIR honoured, the folder
   assert.match(here({ cwd: "/elsewhere", sessionConfigText: servers(entry(OLD_BRIDGE, USER_SCOPE_ENTRY)) }).reason, /session server/);
 });
 
-test("the launcher's own inputs: another service, or arguments that bring their own channels, keep the development route", () => {
-  const here = () => ({ route: "plugin", reason: "" });
-  assert.equal(routeFor({ service: "aify-comms", args: [], sessionConfig: "", here }).route, "plugin");
-  assert.equal(routeFor({ service: "other", args: [], sessionConfig: "", here }).route, "dev");
-  for (const arg of ["--mcp-config", "--mcp-config=/x", "--strict-mcp-config", "--channels", "--plugin-dir=/p", "--dangerously-load-development-channels"]) {
-    assert.ok(namesItsOwnChannels(["-p", arg]), arg);
-    // A bare --strict-mcp-config leaves the session no MCP server at all: refused (a-channel-server-is-judged-...).
-    assert.equal(routeFor({ service: "aify-comms", args: [arg], sessionConfig: "", here }).route, arg === "--strict-mcp-config" ? "none" : "dev", arg);
-  }
-  assert.ok(!namesItsOwnChannels(["do --channels-like things", "--model"]));
-  let seen;
-  routeFor({ service: "aify-comms", args: [], sessionConfig: Buffer.from("{\"a\":1}").toString("base64"), here: (o) => { seen = o; return here(); } });
-  assert.equal(seen.sessionConfigText, "{\"a\":1}");
+test("the declared plugin can produce without a user-scope duplicate", () => {
   assert.equal(pluginBlocker({ ...ready(), channels: [] }), "");
 });

@@ -18,8 +18,8 @@ function fixture(t){
  fs.copyFileSync(path.join(ROOT,'render.sh'),path.join(dir,'render.sh'));
  fs.copyFileSync(path.join(ROOT,'wrappers/aliases'),path.join(dir,'wrappers/aliases'));
  for(const name of ['aify-input-boundary.sh','aify-render-frame.sh']){const helper=path.join(ROOT,'bin',name);if(fs.existsSync(helper))fs.copyFileSync(helper,path.join(dir,'bin',name));}
- const endpoint=fs.readFileSync(path.join(ROOT,'wrappers/claude-aify.sh.in'),'utf8').split('\n').find(line=>line.startsWith('HARNESS_ENDPOINT='));assert.ok(endpoint);
- fs.writeFileSync(path.join(dir,'wrappers/probe-aify.sh.in'),`#!/bin/bash\n${endpoint}\nBRIDGE="@@BRIDGE_DIR@@"\nprintf '%s\\0%s\\0' "$HARNESS_ENDPOINT" "$BRIDGE"\n`);
+ const endpoint=fs.readFileSync(path.join(ROOT,'wrappers/claude-aify.sh.in'),'utf8').split('\n').find(line=>line.startsWith('HARNESS_BAKED_ENDPOINT='));assert.ok(endpoint);
+ fs.writeFileSync(path.join(dir,'wrappers/probe-aify.sh.in'),`#!/bin/bash\n${endpoint}\nBRIDGE="@@BRIDGE_DIR@@"\nprintf '%s\\0%s\\0' "$HARNESS_BAKED_ENDPOINT" "$BRIDGE"\n`);
  const target=path.join(dir,'probe-aify'),records=path.join(dir,'launchers');
  const env={PATH:process.env.PATH,HOME:path.join(dir,'home'),USERPROFILE:path.join(dir,'home'),RENDER_RECORD_DIR:records,...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{})};
  const render=pairs=>spawnSync('bash',[native(path.join(dir,'bin/aify-render-frame.sh'))],{input:encodeRenderFrame([native(path.join(dir,'render.sh')),'probe-aify.sh.in',native(target),...pairs]),env,encoding:'utf8',timeout:15000});

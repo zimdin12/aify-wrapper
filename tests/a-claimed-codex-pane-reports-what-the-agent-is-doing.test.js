@@ -50,7 +50,7 @@ function launch({ env = {}, args = ["--resident"], listFails = false, codexConfi
   const stateScript = path.join(ROOT, "bin", "aify-herdr-state.sh");
   if (codexConfig) fs.writeFileSync(path.join(home, ".codex", "config.toml"), codexConfig(stateScript));
 
-  const rendered = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", "codex", "--endpoint", NOWHERE,
+  const rendered = spawnSync("bash", [INSTALL, "--registry", emptyRegistry(), "--client", "codex", "--service", "aify-comms", "--endpoint", NOWHERE,
     "--render-only", out, "--bridge-dir", bridge], { encoding: "utf8", timeout: 120_000 });
   assert.equal(rendered.status, 0, `render failed: ${rendered.stdout}\n${rendered.stderr}`);
 

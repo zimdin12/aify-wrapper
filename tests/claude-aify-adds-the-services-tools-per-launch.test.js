@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Installed with `--mcp-transport http`, claude-aify gives each launch the service's comms tools over HTTP, called
-// as the launch's agent, in a per-session `--mcp-config` file it removes on exit, and exports AIFY_COMMS_MCP=http
+// as the launch's agent, in its private `--mcp-config` file, and exports AIFY_LAUNCH_MCP_TRANSPORT=http
 // so the channel holds the resident duties (aify-comms 0.9.11 slice 4).
 //
 // The real installer renders the real launcher; a stub `claude` records its arguments, its environment and every
@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { definitionsEnv, readerWrapper } from "./definition-reader-wrapper.mjs";
 import { renderWorld } from "./launch-to-a-stub-runtime.mjs";
 import { ownerEnv, writePrivateCredential } from "./private-credential.mjs";
+import { ownedArgs } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
@@ -52,7 +53,7 @@ function install({ transport, withEntry = true }) {
   const s = posix(seen);
   fs.writeFileSync(path.join(stubs, "claude"), [
     "#!/bin/sh",
-    `printf '%s\\n' "\${AIFY_COMMS_MCP-<unset>}" > "${s}/env"`,
+    `printf '%s\\n' "\${AIFY_LAUNCH_MCP_TRANSPORT-<unset>}" > "${s}/env"`,
     "n=0",
     "while [ $# -gt 0 ]; do",
     `  printf '%s\\n' "$1" >> "${s}/argv"`,
@@ -113,7 +114,7 @@ const own = (config) => {
 test("an http install gives the launch the service's tools as its agent, says so to the channel, from its session file", () => {
   const { run, args, commsMcp, configs, paths } = launch({ transport: "http" });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(configs.map((c) => Object.keys(c.mcpServers)), [["aify-comms"]]);
+  assert.deepEqual(configs.map((c) => Object.keys(c.mcpServers)), [["aify-comms-channel", "aify-comms"]]);
   assert.deepEqual(own(configs[0]), httpEntry());
   assert.equal(commsMcp, "http");
   assert.ok(!args.includes("--strict-mcp-config"), "the default mode was made strict");
@@ -140,10 +141,11 @@ test("in strict mode the service's tools come from the same per-launch file, bes
 
 // Started from a shell an http launch exported the switch into (a Herdr pane, an agent's own terminal), a stdio
 // launch still says stdio: the channel and the hermes plugin act on the switch alone.
-test("control: a stdio install launches as before, with no per-launch entry and no switch, even one inherited", () => {
-  const { run, configs, commsMcp } = launch({ transport: "stdio", env: { AIFY_COMMS_MCP: "http" } });
+test("a stdio install publishes its declaration but not an HTTP tools entry, despite inherited transport", () => {
+  const { run, configs, commsMcp } = launch({ transport: "stdio", env: { AIFY_LAUNCH_MCP_TRANSPORT: "http" } });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual([configs, commsMcp], [[], "<unset>"]);
+  assert.deepEqual(configs.map(config => Object.keys(config.mcpServers)), [["aify-comms-channel"]]);
+  assert.equal(commsMcp, "stdio");
 });
 
 test("an entry that cannot be written stops the launch rather than starting it without the tools", () => {
@@ -189,29 +191,15 @@ test("a --shared launch writes no document: the run the host starts in its place
   }
 });
 
-// Hermes has no per-launch MCP flag: its comms entry is the installed one (aify-comms' install.sh). What its launcher
-// owns is the switch that makes the delivery loop register the agent. Rendered by the real installer, and the
-// rendered lines run in their order, for both transports, from a shell that already holds an inherited switch.
-test("hermes-aify exports the switch only from an http install", () => {
-  const exported = (transport) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-hermes-render-"));
-    const registryFile = path.join(dir, "services.json");
-    fs.writeFileSync(registryFile, JSON.stringify(REGISTRY));
-    const rendered = spawnSync("bash", [INSTALL, "--client", "hermes", "--endpoint", NOWHERE, "--render-only", path.join(dir, "out"),
-      "--registry", registryFile, "--bridge-dir", posix(path.join(dir, "bridge")), "--mcp-transport", transport], { encoding: "utf8", timeout: 120_000 });
-    assert.equal(rendered.status, 0, rendered.stderr);
-    const text = fs.readFileSync(path.join(dir, "out", "hermes-aify"), "utf8");
-    fs.rmSync(dir, { recursive: true, force: true });
-    const lines = text.split("\n").filter((l) => l.includes("export AIFY_COMMS_MCP=http"));
-    assert.equal(lines.length, 1, "the switch line is missing or repeated");
-    // At top level and before the switch, so no launch, whatever its arguments, keeps a shell's switch.
-    const clear = text.split("\n").filter((l) => /^unset AIFY_COMMS_MCP\b/.test(l));
-    assert.equal(clear.length, 1, "the inherited switch is not cleared at top level");
-    assert.ok(text.indexOf(clear[0]) < text.indexOf(lines[0]), "the switch is cleared after it is set");
-    const run = spawnSync("bash", ["-c", [clear[0], lines[0], 'printf %s "${AIFY_COMMS_MCP-unset}"'].join("\n")],
-      { encoding: "utf8", env: { ...process.env, AIFY_COMMS_MCP: "http" } });
-    assert.equal(run.status, 0, run.stderr);
-    return run.stdout;
-  };
-  assert.deepEqual([exported("http"), exported("stdio")], ["http", "unset"]);
+// Hermes gives the installed transport to the common launch boundary, not a second switch.
+for (const transport of ["http", "stdio"]) test(`Hermes renders ${transport} as the owned transport`, t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-hermes-render-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const registry = path.join(dir, "services.json");
+  fs.writeFileSync(registry, JSON.stringify(REGISTRY));
+  const rendered = spawnSync("bash", [INSTALL, "--client", "hermes", "--endpoint", NOWHERE, ...ownedArgs({ registry }),
+    "--render-only", path.join(dir, "out"), "--mcp-transport", transport], { encoding: "utf8", timeout: 120_000 });
+  assert.equal(rendered.status, 0, rendered.stderr);
+  const text = fs.readFileSync(path.join(dir, "out", "hermes-aify"), "utf8");
+  assert.match(text, new RegExp(`^aify_owned_launch hermes "aify-comms" "${transport}"`, "m"));
 });

@@ -113,11 +113,8 @@ export HARNESS_REGISTRY_FINGERPRINT="$HARNESS_REGISTRY_FINGERPRINT"
 # already changed the machine.
 HARNESS_WRAPPER_RUNTIME="hermes"
 . "$AIFY_WRAPPER_DIR_FWD/bin/aify-input-boundary.sh" || exit 78
-if [ -n "@@ENDPOINT_OVERRIDE_FRAME@@" ]; then
-  aify_resolve_endpoint_override hermes "@@ENDPOINT_OVERRIDE_FRAME@@" "@@ENDPOINT@@" || exit 78
-fi
-HARNESS_ENDPOINT="${HARNESS_ENDPOINT-${AIFY_SERVER_URL:-${AIFY_COMMS_URL:-@@ENDPOINT@@}}}"
-aify_json_scalar_safe HARNESS_ENDPOINT "$HARNESS_ENDPOINT" || exit 78
+HARNESS_BAKED_ENDPOINT="@@ENDPOINT@@"
+aify_owned_launch hermes "@@SERVICE_NAME@@" "@@MCP_TRANSPORT@@" "@@ENDPOINT_OVERRIDE_FRAME@@" "$HARNESS_BAKED_ENDPOINT" || exit 78
 aify_json_scalar_safe AIFY_WRAPPER_DIR_FWD "$AIFY_WRAPPER_DIR_FWD" || exit 78
 aify_json_scalar_safe AIFY_BRIDGE_DIR_FWD "$AIFY_BRIDGE_DIR_FWD" || exit 78
 HARNESS_IDENTITY="${HARNESS_IDENTITY:-${AIFY_AGENT_ID:-}}"
@@ -381,15 +378,6 @@ fi
 
 if [ -r "$AIFY_HERDR_LAUNCH_SH" ]; then aify_herdr_claim_pane; fi
 export AIFY_RUNTIME="hermes"
-export AIFY_SERVER_URL="$HARNESS_ENDPOINT"
-# The launcher's one endpoint: the delivery loop reads this before AIFY_SERVER_URL, and an inherited value aimed
-# deliveries at another service (triage of the external review of 0.8.4).
-export CLAUDE_MCP_SERVER_URL="$AIFY_SERVER_URL"
-# Expose AIFY_COMMS_URL too so the pre_llm_call shell hook installed by
-# install_hermes_turn_hooks can POST /turn-start symmetrically with
-# claude-aify and codex-aify. The hook gates on \${AIFY_COMMS_URL:-} so
-# without this export it would silently no-op.
-export AIFY_COMMS_URL="${AIFY_COMMS_URL:-$AIFY_SERVER_URL}"
 # Hermes is a Python app that can launch Node/Python helpers whose output may
 # contain UTF-8 bytes. Windows non-UTF-8 consoles have produced cp125x decode
 # crashes in subprocess reader threads, so force UTF-8 for this process tree.
@@ -450,7 +438,7 @@ if [ -z "$HERMES_AIFY_AGENT_ID" ] && [ -n "$HERMES_RECOVER_HANDLE" ]; then
         # explicit warning already cover the failure — so it must never be able to stop a launch.
         # The bridge does the lookup: it knows where this host's API key is, and a launcher does not.
         # A bare curl here got a 401 as soon as the service required a key (aify-comms D36).
-        _aify_rec="$(node "$AIFY_BRIDGE_DIR_FWD/agent-for-handle.mjs" "${AIFY_SERVER_URL%/}" hermes "$HERMES_RECOVER_HANDLE" 2>/dev/null)" || _aify_rec=""
+        _aify_rec="$(node "$AIFY_BRIDGE_DIR_FWD/agent-for-handle.mjs" "${HARNESS_ENDPOINT%/}" hermes "$HERMES_RECOVER_HANDLE" 2>/dev/null)" || _aify_rec=""
         [ -n "$_aify_rec" ] && HERMES_AIFY_AGENT_ID="$_aify_rec"
       fi
       ;;
@@ -683,7 +671,6 @@ fi
 # Pre-warm the bridge before ANY interactive TUI launch (no passthrough args) so
 # hermes' 0.75s MCP discovery sees the comms_* tools. Cheap on the native install
 # (~0.3s, page cache); bounded + best-effort so it never blocks the launch.
-unset AIFY_COMMS_MCP  # the switch is this install's (set below), never a shell's an http launch exported
 if [ ${#HERMES_ARGS[@]} -eq 0 ]; then aify_hermes_warm_bridge; fi
 
 # GATEWAY-HOST launch (visible-TUI model) — serves BOTH managed and resident
@@ -737,7 +724,6 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ] && [ ${#HERMES_ARGS[@]} -eq 0 ] && [ "$HERMES_
   # an MCP child exit must never POST resident-lost for the still-open TUI.
   export AIFY_RESIDENT_LIFECYCLE_OWNER=managed-host
   export AIFY_CHANNELS_ENABLED=1
-  if [ "@@MCP_TRANSPORT@@" = "http" ]; then export AIFY_COMMS_MCP=http; fi  # no comms process in hermes: the loop registers it
   # Per-agent TUI active-session file: the visible hermes session writes its REAL
   # native session id here, and the in-session MCP bridge (adapters/hermes.js
   # discoverSessionId) reads it to register a real handle on FIRST launch — instead

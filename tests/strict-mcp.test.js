@@ -22,6 +22,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { definitionsEnv, readerWrapper } from "./definition-reader-wrapper.mjs";
+import { declareFixtureOwner } from "./sealed-registry.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL = path.join(ROOT, "install.sh");
@@ -78,10 +79,10 @@ function strictConfigFor(registry) {
   fs.writeFileSync(path.join(dir, "bridge", "claude-channel.js"), "");
 
   const registryFile = path.join(dir, "services.json");
-  fs.writeFileSync(registryFile, JSON.stringify(registry));
+  fs.writeFileSync(registryFile, JSON.stringify(declareFixtureOwner(registry, path.join(dir, "bridge"))));
 
   const rendered = spawnSync("bash", [
-    INSTALL, "--client", "claude", "--endpoint", NOWHERE,
+    INSTALL, "--client", "claude", "--service", "aify-comms", "--endpoint", NOWHERE,
     "--render-only", out, "--registry", registryFile, "--bridge-dir", posix(path.join(dir, "bridge")), "--wrapper-dir", posix(readerWrapper(path.join(dir, "wrapper"))),
   ], { encoding: "utf8", timeout: 120_000 });
   assert.equal(rendered.status, 0, `render failed: ${rendered.stdout}\n${rendered.stderr}`);
@@ -103,7 +104,7 @@ function strictConfigFor(registry) {
     encoding: "utf8",
     env: {
       PATH: [winPath(stubs), path.dirname(process.execPath), bashDir()].join(SEP),
-      HOME: posix(home),
+      HOME: posix(home), USERPROFILE: home,
       ...definitionsEnv(path.join(dir, "defs")),
       AIFY_CLAUDE_STRICT_MCP: "1",
       HARNESS_IDENTITY: "probe-agent",
@@ -249,7 +250,7 @@ test("THE INSTALL ITSELF REFUSES, and writes no launcher at all", () => {
   fs.writeFileSync(registryFile, JSON.stringify(strictService()));
 
   const refused = spawnSync("bash", [
-    INSTALL, "--client", "claude", "--endpoint", NOWHERE,
+    INSTALL, "--client", "claude", "--no-own-service",
     "--render-only", out, "--registry", registryFile,
   ], { encoding: "utf8", timeout: 120_000, env: { ...process.env, AIFY_API_KEY: "live-key" } });
 

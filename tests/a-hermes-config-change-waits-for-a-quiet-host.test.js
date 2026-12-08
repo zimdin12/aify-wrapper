@@ -629,7 +629,7 @@ test("install.sh --client hermes records the change, and writes the hermes confi
     HERMES_RUNTIME_COMMAND: FAKE, FAKE_HERMES_STATE: state, FAKE_HERMES_LOG: calls, AIFY_NO_PROMPT: "1" };
   try {
     const { throughout, result: run } = onThisHost(() => spawnSync("bash", [path.join(HERE, "..", "install.sh"), "--client", "hermes",
-      "--endpoint", "http://127.0.0.2:1", "--dest", posix(path.join(dir, "bin")), "--bridge-dir", posix(path.join(dir, "bridge")),
+      "--service", "aify-comms", "--endpoint", "http://127.0.0.2:1", "--dest", posix(path.join(dir, "bin")), "--bridge-dir", posix(path.join(dir, "bridge")),
       "--registry", posix(registry)], { encoding: "utf8", timeout: 180_000, env }));
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
     assert.ok(fs.existsSync(path.join(dir, "bin", "hermes-aify")), "the launcher was not installed");
