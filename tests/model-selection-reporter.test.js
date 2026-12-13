@@ -57,6 +57,40 @@ test("init captures launch and resumed fence; repeated completion sends exact ag
   for (const p of w.posted) { assert.equal(p.options.redirect, "manual"); assert.equal(p.options.credentials, "omit"); assert.equal(p.url, "http://127.0.0.1:45678/agents/test-agent/model-selection"); assert.equal(Object.hasOwn(p.body, "firedAtUs"), false); }
 });
 
+test("a pathless SessionStart for the fenced resume skips only that trigger, never replays or rebinds", async t => {
+  const w = await world(t); append(w.file, "B");
+  await w.reporter.initialize({ claimedAgent: "test-agent", resumeId: SESSION, ownSettings: w.own });
+  const state = () => JSON.parse(fs.readFileSync(w.reporter.file, "utf8"));
+  const before = state();
+  assert.ok(before.cursor.identity && before.cursor.fence === fs.statSync(w.file).size && before.cursor.fence > 0);
+  const start = { hook_event_name: "SessionStart", source: "resume", session_id: SESSION };
+  await w.reporter.hook(start);
+  const atStart = state();
+  append(w.file, "A");
+  await w.reporter.hook({ ...start, source: "startup", transcript_path: "" });
+  await w.reporter.hook({ ...start, transcript_path: null });
+  const beforeValid = state(), count = w.posted.length;
+  await w.reporter.hook(w.payload("PostModelSwitch")); await w.reporter.finish();
+  assert.deepEqual({ blocked: atStart.blocked, offset: atStart.cursor.offset, count, values: w.posted.map(p => p.body.value) },
+    { blocked: false, offset: before.cursor.fence, count: 1, values: [null, "provider/a"] }, "incomplete startup poisoned the resume or reported without a path");
+  assert.deepEqual(atStart, before); assert.deepEqual(beforeValid, before);
+  assert.equal(w.posted[1].body.transcriptIdentity, before.cursor.identity);
+  assert.equal(w.posted[1].body.endOffset, fs.statSync(w.file).size);
+});
+
+test("a resumed SessionStart with contrary identity permanently refuses even before the first pick", async t => {
+  for (const change of [{ session_id: randomUUID(), transcript_path: null }, { transcript_path: path.join("other", `${SESSION}.jsonl`) }]) {
+    const w = await world(t); append(w.file, "B");
+    await w.reporter.initialize({ claimedAgent: "test-agent", resumeId: SESSION, ownSettings: w.own });
+    const before = JSON.parse(fs.readFileSync(w.reporter.file, "utf8"));
+    const transcript_path = change.transcript_path && path.join(path.dirname(w.file), change.transcript_path);
+    await w.reporter.hook(w.payload("SessionStart", { source: "resume", ...change, transcript_path }));
+    append(w.file); await w.reporter.hook(w.payload()); await w.reporter.finish();
+    assert.deepEqual(JSON.parse(fs.readFileSync(w.reporter.file, "utf8")), { ...before, blocked: true }, "conflicting session or path did not block the original cursor");
+    assert.equal(w.posted.length, 1, "a later valid trigger or EXIT undid a switch refusal");
+  }
+});
+
 // The native file can be created after fresh SessionStart; its absence is the zero-history witness.
 test("fresh SessionStart binds an absent transcript at zero, then A and B are reported without a late EOF fence", async (t) => {
   const w = await world(t); fs.rmSync(path.dirname(path.dirname(w.file)), { recursive: true });
