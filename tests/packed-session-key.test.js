@@ -78,6 +78,9 @@ async function listener(t) {
   const seen = [];
   const server = http.createServer((req, res) => {
     seen.push({ path: req.url, key: req.headers["x-api-key"] });
+    // One request per connection. Subtests spawn processes for seconds between fetches, longer than the server's idle
+    // keep-alive timeout, and a reused socket the server was closing reset the next fetch (ECONNRESET on read).
+    res.setHeader("connection", "close");
     res.end("fixture receiver");
   });
   server.listen(0, "127.0.0.1");
