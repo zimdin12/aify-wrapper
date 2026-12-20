@@ -103,6 +103,24 @@ test("THE TURN CARRIES THE SERVICES' TEXT as hermes' context, asked with the ses
   assert.doesNotMatch(fired.output, new RegExp(KEY));
 });
 
+// aify-env #47: the runner appends the context room it read from this launch's Env; hermes receives the same text.
+test("THE TURN CARRIES THE CONTEXT ROOM after the services' text, as the runner composed it", { skip: NO_PYTHON }, async (t) => {
+  const svc = await service(t, answer("OPERATOR RULE"));
+  const env = await service(t, (request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ version: 1, agentId: "probe-agent", lifetime: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      reading: { used: 130200, window: 128000, remaining: -2200, observedAt: new Date(Date.now() - 2000).toISOString() } }));
+  });
+  const sealed = host(t, { endpoint: svc.endpoint, env: { AIFY_ENV_INSTANCE: "probe-instance", AIFY_LIFETIME: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" } });
+  fs.mkdirSync(path.join(sealed.HOME, ".aify", "env"), { recursive: true });
+  fs.writeFileSync(path.join(sealed.HOME, ".aify", "env", "probe-instance.json"),
+    JSON.stringify({ instance: "probe-instance", pid: process.pid, startedAt: new Date().toISOString(), url: env.endpoint }));
+  const fired = await fire(sealed);
+  assert.equal(fired.results.length, 1);
+  assert.match(fired.results[0].context, /^OPERATOR RULE\n\nContext room: over the window by 2,200 tokens \(130,200 of 128,000 used, read \d\d:\d\d:\d\d UTC\)\.$/);
+  assert.equal(env.seen.length, 1, "control: the Env was asked");
+});
+
 test("THE MOMENT: a first turn is a start, the turn after a compression is a compact once, and any other turn is a turn", { skip: NO_PYTHON }, async (t) => {
   // aify-dashboard re-sends its brief at start and compact. Hermes has no hook that injects at a compression, so its
   // post_auxiliary_call observer, which sees the compression call (aux_task "compression"), marks the next turn.

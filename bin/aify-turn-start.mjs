@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { readContextRoom } from "../lib/context-room.mjs";
 import { readCredential } from "../lib/credential-file.mjs";
 import { hostIsWsl, machineIdFor } from "../lib/machine-id.mjs";
 import { parseRegistry, TURN_START_DEADLINE_MS } from "../lib/registry.mjs";
@@ -56,6 +57,14 @@ async function main() {
   if (!sessionKey) return "";
   // A Codex subagent's turn, the only one that carries agent_id: its parent's turn already carried the rules.
   if (typeof input.agent_id === "string") return "";
+  // The context room is read beside the services, under the same due time; it never changes what they said.
+  const roomPending = byDue(readContextRoom({ dueAt }).catch(() => ""), "");
+  const [added, room] = await Promise.all([serviceText(input, sessionKey, agentId, wslPending), roomPending]);
+  return hookOutput([added, room].filter(Boolean).join("\n\n"), input.hook_event_name === "SessionStart" ? "SessionStart" : "UserPromptSubmit");
+}
+
+/** What the registry's turn-start services said for this turn, or "" when there are none or none answered. */
+async function serviceText(input, sessionKey, agentId, wslPending) {
   const text = await byDue(fs.promises.readFile(process.env.AIFY_SERVICE_REGISTRY || path.join(os.homedir(), ".aify", "services.json"), "utf8")
     .catch(() => null), null);
   if (text === null) return "";
@@ -78,7 +87,7 @@ async function main() {
   const { text: added } = await runTurnStart({
     targets, request, keyFor: readCredential, fetchImpl: fetch, startedAt, dueAt,
   });
-  return hookOutput(added, input.hook_event_name === "SessionStart" ? "SessionStart" : "UserPromptSubmit");
+  return added;
 }
 
 main()
