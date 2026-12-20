@@ -13,8 +13,9 @@ import { packCandidate, sha256 } from "../scripts/pack-wrapper-candidate.mjs";
 import { makePrivate, ownerEnv } from "./private-credential.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-// aify-comms mcp/stdio/tests/fixtures/session-key-v1.json, Git blob 1ebd0bb490992a15d84e1ad52e172275d21b3f89.
-const CONTRACT = "a9d63f4c8e875d6b1aeb1f5c085d3e3bed47278f749e7b85754791d060c2d469";
+// aify-comms mcp/stdio/tests/fixtures/session-key-v1.json at aify-comms commit 0c425aee3887da7d07bad15be43eef75c6cec305
+// (aify-comms#76: registration adds turnStart), Git blob ca3c411b6540706bc0d490d7746489847b768a57.
+const CONTRACT = "95427d48ca1b4b5faad7243c7133432b75ea6cd685aa3340593d92ffb729ccec";
 const recorded = JSON.parse(fs.readFileSync(new URL("./fixtures/services-written-by-aify-comms.json", import.meta.url), "utf8"));
 const WIN = process.platform === "win32";
 const json = (file) => JSON.parse(fs.readFileSync(file, "utf8"));

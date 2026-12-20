@@ -268,6 +268,8 @@ test("CONTRACT: a registry as aify-comms actually writes it parses here, with bo
   const fixture = pathMod.join(here, "fixtures", "services-written-by-aify-comms.json");
   const parsed = parseRegistry(fs.readFileSync(fixture, "utf8"));
   assert.equal(parsed.ok, true, `the authoritative parser rejected it: ${JSON.stringify(parsed.errors)}`);
+  // aify-comms#76: the writer now records its turn-start route, and the parser carries it as written.
+  assert.deepEqual(parsed.registry.services["aify-comms"].turnStart, { path: "/api/v1/contracts/turn-start", budgetMs: 800 });
 
   const entries = mcpEntriesFor(parsed.registry);
   assert.deepEqual(entries.map((e) => e.name).sort(), ["aify-comms", "aify-comms-channel"]);
