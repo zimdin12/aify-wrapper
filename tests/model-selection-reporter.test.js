@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { ModelSelectionReporter, explicitLaunchModel } from "../lib/model-selection-reporter.mjs";
+import { filler } from "./transcript-filler.mjs";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
 function append(file, display = "A") {
@@ -174,6 +175,25 @@ test("a later native-session switch is blocked rather than rebound or scanned as
   const nextSession = randomUUID(), nextFile = path.join(path.dirname(w.file), `${nextSession}.jsonl`); fs.writeFileSync(nextFile, "{}\n");
   await w.reporter.hook(w.payload("SessionStart", { session_id: nextSession, transcript_path: nextFile, source: "resume" })); append(w.file);
   await w.reporter.hook(w.payload()); assert.equal(w.posted.length, 1);
+});
+
+// #40: hours of turns with no scan, then a switch. The same pick under the real 64 MiB bound is the positive control.
+// Each switch must post its own pick at its absolute end; each EXIT drain after it must post nothing.
+test("a pick behind more than 64 MiB of populated growth posts at its switch, nothing at EXIT, then the next pick once", async (t) => {
+  for (const before of [1024 * 1024, 65 * 1024 * 1024]) {
+    const w = await world(t); await w.reporter.initialize({ claimedAgent: "test-agent", ownSettings: w.own, argv: [] }); await w.reporter.hook(w.payload("SessionStart"));
+    const seen = () => ({ posts: w.posted.length, value: w.posted.at(-1).body.value, endOffset: w.posted.at(-1).body.endOffset });
+    fs.appendFileSync(w.file, filler(before, { session: SESSION })); append(w.file, "B");
+    const atB = { posts: 2, value: "provider/b", endOffset: fs.statSync(w.file).size };
+    await w.reporter.hook(w.payload("PostModelSwitch")); assert.deepEqual(seen(), atB, `${before} bytes: the switch did not post B`);
+    await w.reporter.finish(); assert.deepEqual(seen(), atB, `${before} bytes: EXIT posted after B`);
+    append(w.file);
+    const atA = { posts: 3, value: "provider/a", endOffset: fs.statSync(w.file).size };
+    await w.reporter.hook(w.payload("PostModelSwitch")); assert.deepEqual(seen(), atA, `${before} bytes: the switch did not post A`);
+    await w.reporter.finish(); assert.deepEqual(seen(), atA, `${before} bytes: EXIT posted after A`);
+    const skips = w.logs.filter((line) => /earlier bytes were not scanned/.test(line)).length;
+    assert.deepEqual({ skips, other: w.logs.length - skips }, { skips: before > 64 * 1024 * 1024 ? 1 : 0, other: 0 }, `${before} bytes: logs`);
+  }
 });
 
 test("no claimed identity means no state creation or POST", async (t) => {
