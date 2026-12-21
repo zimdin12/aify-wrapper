@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { readModelCatalog } from "../lib/model-catalog.mjs";
+import { hasForwardedManaged, readModelCatalog } from "../lib/model-catalog.mjs";
 
 const picker = (model, label = "Visible name") => ({ modelPicker: { replaceBuiltInOptions: true, options: [{ model, label }] } });
 function world(t, user = picker("provider/user")) {
@@ -44,6 +44,11 @@ test("parseable managed settings without a picker do not hide the user picker", 
 test("explicit SDK managed-settings JSON participates at managed priority", (t) => {
   const w = world(t);
   assert.equal(w.load({ argv: ["--managed-settings", JSON.stringify(picker("provider/sdk"))] }).rows[0]?.model, "provider/sdk");
+});
+
+test("hasForwardedManaged: both spellings are found, and no other settings flag is", () => {
+  for (const argv of [["--managed-settings", "{}"], ["-p", "--managed-settings={}"]]) assert.equal(hasForwardedManaged(argv), true, argv.join(" "));
+  for (const argv of [undefined, [], ["--settings", "{}"], ["--managed-settings-other={}"]]) assert.equal(hasForwardedManaged(argv), false, String(argv));
 });
 
 for (const [name, extra] of [

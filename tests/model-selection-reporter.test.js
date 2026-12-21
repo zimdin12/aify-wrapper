@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { readModelCatalog } from "../lib/model-catalog.mjs";
 import { ModelSelectionReporter, explicitLaunchModel } from "../lib/model-selection-reporter.mjs";
 import { filler } from "./transcript-filler.mjs";
 
@@ -194,6 +195,81 @@ test("a pick behind more than 64 MiB of populated growth posts at its switch, no
     const skips = w.logs.filter((line) => /earlier bytes were not scanned/.test(line)).length;
     assert.deepEqual({ skips, other: w.logs.length - skips }, { skips: before > 64 * 1024 * 1024 ? 1 : 0, other: 0 }, `${before} bytes: logs`);
   }
+});
+
+// A pick the launch's picker does not know. `reads` wraps the real reader, so a count is a count of real picker reads.
+const ROWS = [{ model: "provider/a", label: "A" }, { model: "provider/b", label: "B" }];
+async function launched(t, { argv = [], during = () => {} } = {}) {
+  const told = [], reads = [];
+  const w = await world(t, { tell: (line) => told.push(line), readCatalog: (options) => { reads.push(options); if (reads.length > 1) during(w); return readModelCatalog(options); } });
+  await w.reporter.initialize({ claimedAgent: "test-agent", ownSettings: w.own, argv }); await w.reporter.hook(w.payload("SessionStart"));
+  const settings = path.join(w.home, ".claude", "settings.json");
+  return { ...w, told, reads, state: () => JSON.parse(fs.readFileSync(w.reporter.file, "utf8")), values: () => w.posted.slice(1).map((p) => p.body.value),
+    picker: (options) => fs.writeFileSync(settings, typeof options === "string" ? options : JSON.stringify({ modelPicker: { replaceBuiltInOptions: true, options } })) };
+}
+
+test("a picker row added after launch is saved, and stored so that its next pick reads nothing", async (t) => {
+  const w = await launched(t); w.picker([...ROWS, { model: "provider/c", label: "C" }]);
+  append(w.file, "C"); await w.reporter.hook(w.payload("PostModelSwitch"));
+  assert.deepEqual(w.values(), ["provider/c"], "the pick of a row added after launch was lost");
+  assert.equal(w.reads.length, 2, "launch and one re-read"); assert.equal(w.state().catalog.rows.at(-1).model, "provider/c");
+  append(w.file, "C"); await w.reporter.hook(w.payload()); assert.deepEqual(w.values(), ["provider/c", "provider/c"]);
+  assert.deepEqual({ reads: w.reads.length, told: w.told, logs: w.logs }, { reads: 2, told: [], logs: [] });
+});
+
+test("a pick the stored picker resolves, and a trigger with no pick, never read the picker again", async (t) => {
+  const w = await launched(t); w.picker([{ model: "provider/changed", label: "A" }]);
+  for (const display of ["A", "B", "A (default)"]) { append(w.file, display); await w.reporter.hook(w.payload("PostModelSwitch")); await w.reporter.hook(w.payload("UserPromptSubmit")); }
+  await w.reporter.hook(w.payload("SessionEnd")); await w.reporter.finish();
+  assert.deepEqual(w.values(), ["provider/a", "provider/b", ""]); assert.equal(w.reads.length, 1, "only the launch may read the picker");
+});
+
+test("a pick that is still unknown saves nothing and is told once per pick, not on every prompt", async (t) => {
+  const w = await launched(t); append(w.file, "Unknown"); await w.reporter.hook(w.payload("PostModelSwitch"));
+  for (const event of ["UserPromptSubmit", "Stop", "UserPromptSubmit"]) await w.reporter.hook(w.payload(event));
+  const line = 'the model pick "Unknown" was not saved for test-agent: the model picker has no such entry';
+  assert.deepEqual({ values: w.values(), told: w.told, reads: w.reads.length }, { values: [null], told: [line], reads: 2 });
+  append(w.file, "Unknown"); await w.reporter.hook(w.payload()); assert.deepEqual(w.told, [line, line], "a second pick is its own loss");
+});
+
+for (const [name, now, problem] of [["half-written", '{"modelPicker":', /unreadable/], ["ambiguous", [{ model: "x", label: "C" }, { model: "y", label: "C" }], /ambiguous/]]) {
+  test(`a re-read that finds a ${name} picker saves nothing, says why, and keeps the launch's rows`, async (t) => {
+    const w = await launched(t); w.picker(now); append(w.file, "C"); await w.reporter.hook(w.payload());
+    assert.deepEqual(w.values(), [null]); assert.equal(w.told.length, 1); assert.match(w.told[0], problem);
+    append(w.file, "A"); await w.reporter.hook(w.payload());
+    assert.deepEqual({ values: w.values(), reads: w.reads.length }, { values: [null, "provider/a"], reads: 2 }, "a failed re-read replaced the good rows");
+  });
+}
+
+test("the picker is read again with the cursor lock free, and a newer pick made meanwhile is the one reported", async (t) => {
+  let locked;
+  const w = await launched(t, { during: (at) => { locked = fs.existsSync(`${at.reporter.file}.lock`); append(at.file, "B"); } });
+  append(w.file, "Unknown"); await w.reporter.hook(w.payload());
+  assert.equal(locked, false, "other hooks wait 300 ms for this lock; a registry read can take 2 s");
+  assert.deepEqual({ values: w.values(), told: w.told }, { values: ["provider/b"], told: [] });
+});
+
+test("a picker fixed at launch is not read again: a forwarded managed one tells its line, forwarded --settings stays disabled", async (t) => {
+  const managed = await launched(t, { argv: ["--managed-settings", JSON.stringify({ modelPicker: { replaceBuiltInOptions: true, options: ROWS } })] });
+  managed.picker([...ROWS, { model: "provider/c", label: "C" }]); append(managed.file, "C"); await managed.reporter.hook(managed.payload());
+  assert.deepEqual({ values: managed.values(), reads: managed.reads.length, told: managed.told.length }, { values: [null], reads: 1, told: 1 });
+  assert.match(managed.told[0], /command line/);
+  const own = await launched(t, { argv: ["--settings", "operator.json"] });
+  own.picker([...ROWS, { model: "provider/c", label: "C" }]); append(own.file, "C"); await own.reporter.hook(own.payload()); await own.reporter.finish();
+  assert.deepEqual({ values: own.values(), reads: own.reads.length, told: own.told, logs: own.logs }, { values: [], reads: 0, told: [], logs: [] });
+});
+
+test("an unknown pick found at SessionEnd, whose output Claude discards, is told by the EXIT drain instead", async (t) => {
+  const w = await launched(t); append(w.file, "Unknown"); await w.reporter.hook(w.payload("SessionEnd"));
+  assert.deepEqual({ told: w.told, logs: w.logs, reads: w.reads.length }, { told: [], logs: [], reads: 1 });
+  await w.reporter.finish(); await w.reporter.finish();
+  assert.deepEqual({ told: w.told, logs: w.logs.length, values: w.values() }, { told: [], logs: 1, values: [null] }); assert.match(w.logs[0], /"Unknown" was not saved/);
+});
+
+test("a session whose launch did not record how to read its picker says so instead of guessing", async (t) => {
+  const w = await launched(t); const { picker, ...old } = w.state(); assert.ok(picker); fs.writeFileSync(w.reporter.file, JSON.stringify(old));
+  w.picker([...ROWS, { model: "provider/c", label: "C" }]); append(w.file, "C"); await w.reporter.hook(w.payload());
+  assert.deepEqual({ values: w.values(), reads: w.reads.length, told: w.told.length }, { values: [null], reads: 1, told: 1 }); assert.match(w.told[0], /restart the agent/);
 });
 
 test("no claimed identity means no state creation or POST", async (t) => {

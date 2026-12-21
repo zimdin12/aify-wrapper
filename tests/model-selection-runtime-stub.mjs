@@ -20,14 +20,15 @@ const parsed = settings?.startsWith("{") ? JSON.parse(settings) : JSON.parse(fs.
 const ownIndex = argv.indexOf("--settings");
 const own = JSON.parse(fs.readFileSync(argv[ownIndex + 1], "utf8"));
 assert.equal(Object.hasOwn(own, "modelPicker"), false);
-const fired = [];
+const fired = [], said = [], late = env.STUB_LATE_PICKER === "1";
 function fire(event) {
   const commands = (parsed.hooks?.[event] || []).flatMap((group) => group.hooks || []).filter((hook) => hook.command.includes("aify-model-selection.mjs"));
   for (const hook of commands) {
     assert.notEqual(hook.async, true, `${event} scan must finish before the native process continues`);
     const payload = { hook_event_name: event, session_id: session, transcript_path: transcript, source: env.STUB_FRESH_MODEL === "1" ? "startup" : "resume" };
     const run = spawnSync(env.STUB_BASH, ["-c", hook.command], { env, encoding: "utf8", input: JSON.stringify(payload), timeout: 8000 });
-    assert.equal(run.status, 0, `${event}: ${run.stderr}`); assert.equal(run.stdout, "", "model hooks must not inject context");
+    assert.equal(run.status, 0, `${event}: ${run.stderr}`); if (!late) assert.equal(run.stdout, "", "model hooks must not inject context");
+    said.push([event, run.stdout.trim()]);
     fired.push(event);
   }
 }
@@ -39,7 +40,11 @@ function append(display) {
   fs.appendFileSync(transcript, JSON.stringify(command) + "\n" + JSON.stringify(done) + "\n");
 }
 fire("SessionStart");
-for (const [display, event] of [["A", "PostModelSwitch"], ["B", "UserPromptSubmit"], ["A", "Stop"], ["A", "SessionEnd"]]) { append(display); fire(event); }
-append("B"); // No following native hook: the waiting launcher's EXIT drain must deliver this one.
-fs.writeFileSync(path.join(dir, "runtime-proof.json"), JSON.stringify({ fired, own, argv, marker: env.AIFY_MODEL_SELECTION, lifetime: env.AIFY_LIFETIME }));
+if (late) {
+  const file = path.join(env.HOME, ".claude", "settings.json"), user = JSON.parse(fs.readFileSync(file, "utf8"));
+  user.modelPicker.options.push({ model: "provider/c", label: "C" }); fs.writeFileSync(file, JSON.stringify(user));
+  append("C"); fire("PostModelSwitch"); append("D"); fire("UserPromptSubmit"); fire("Stop"); append("E"); fire("SessionEnd");
+} else for (const [display, event] of [["A", "PostModelSwitch"], ["B", "UserPromptSubmit"], ["A", "Stop"], ["A", "SessionEnd"]]) { append(display); fire(event); }
+if (!late) append("B"); // No following native hook: the waiting launcher's EXIT drain must deliver this one.
+fs.writeFileSync(path.join(dir, "runtime-proof.json"), JSON.stringify({ fired, said, own, argv, marker: env.AIFY_MODEL_SELECTION, lifetime: env.AIFY_LIFETIME }));
 process.exit(17);

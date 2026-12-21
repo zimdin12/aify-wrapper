@@ -8,7 +8,7 @@ The wrapper reports explicit launch arguments and completed native `/model` choi
 
 `bin/aify-model-selection.sh` adds synchronous scan hooks without replacing session capture, turn-start, Herdr or activity hooks. `bin/aify-model-selection.mjs` delegates to `ModelSelectionReporter`; initialization runs after the actual matching lease claim and lifetime admission, before the runtime. A lifetime marker enables its hook helpers. `--check`, preliminary `--shared`, anonymous and unclaimed starts initialize no producer. Old installed launcher text does not activate a new helper by itself; new launchers tolerate a partial helper directory.
 
-The owner-only session folder holds `model-selection.json`: current lifetime, frozen catalog projection, exact native path/domain and cursor. It contains no service credentials, definition copy, report queue or selection journal. Existing file locking serializes cursor claims; HTTP runs after the lock releases. Stale lifetime/lease owners cannot update the current cursor.
+The owner-only session folder holds `model-selection.json`: current lifetime, catalog projection and how to read it again, exact native path/domain and cursor. It contains no service credentials, definition copy, report queue or selection journal. Existing file locking serializes cursor claims; HTTP runs after the lock releases. Stale lifetime/lease owners cannot update the current cursor.
 
 ## Native witness and fence
 
@@ -25,11 +25,15 @@ SessionStart, UserPromptSubmit, Stop, PostModelSwitch and SessionEnd use the sam
 
 The launch report uses only the original explicit `--model VALUE` or `--model=VALUE`, not a definition/default added by the launcher. Missing/option-shaped values are not choices.
 
-For native completions, resolve a replacing `modelPicker` catalog once at launch: forwarded parseable `--managed-settings` JSON, otherwise observable local managed policy, otherwise selected user config. Managed sources that cannot be resolved remain unresolved. Local registry reads use a one-second per-command timeout; a timeout stays unresolved instead of falling back to user data. The generated hook settings must contain no picker. Duplicate model IDs/labels, unsafe/reserved labels, padded strings and unknown sources do not yield an inverse mapping. A picker label must match exactly one row; typed arguments must equal a declared model value or one unique label. Native Default is `""`; unresolved is null. Shared `settings.model` and subsequent request models are not selection receipts.
+For native completions, resolve a replacing `modelPicker` catalog at launch: forwarded parseable `--managed-settings` JSON, otherwise observable local managed policy, otherwise selected user config. Managed sources that cannot be resolved remain unresolved. Local registry reads use a one-second per-command timeout; a timeout stays unresolved instead of falling back to user data. The generated hook settings must contain no picker. Duplicate model IDs/labels, unsafe/reserved labels, padded strings and unknown sources do not yield an inverse mapping. A picker label must match exactly one row; typed arguments must equal a declared model value or one unique label. Native Default is `""`; unresolved is null. Shared `settings.model` and subsequent request models are not selection receipts.
 
 Any operator-forwarded ordinary `--settings` disables model-command reporting with one visible launch line, retaining the explicit launch report. Native settings order and operator semantics remain unchanged; this does not repair the separate pre-existing hook-carrier displacement limitation. `/config`, fast mode, forks and later native-session switches produce no model-command update; an explicit launch argument is still reported.
 
-The projection is frozen for this lifetime. Remote/unobservable policy, unsupported catalogs and mid-session catalog edits are not universally qualified.
+The stored projection answers every pick it can. Only a completed pick it does not resolve makes that scan read the catalog again, by the same rules and outside the cursor lock; a readable result replaces the stored projection and resolves the pick. A trigger with no pick, or with one the projection resolves, never reads it, because the registry reads can take seconds inside a five-second hook. A catalog that cannot be read or is ambiguous leaves the stored one in place. So a row added while the agent runs is saved, while a label moved to another model keeps its launch-time meaning until a re-read or the next launch. A forwarded `--managed-settings` picker is fixed by the command line and is not read again.
+
+A pick that is still unresolved is reported as null, changes no definition, and is told to the operator in one line, once per pick. In a hook that line is the `systemMessage`, because Claude Code hides the stderr of a hook that exits 0. Claude Code discards everything a SessionEnd hook prints, so such a pick is left for the EXIT drain, which writes the line to stderr. If a hook is killed during the re-read, the pick is still unconsumed and the next trigger tries it again.
+
+Remote/unobservable policy and unsupported catalogs are not universally qualified.
 
 ## Environment request contract
 
@@ -55,4 +59,4 @@ The receiver's fence is memory-only and resets on restart. Domain binding does n
 
 A failed POST logs locally once for that attempt; the native position is consumed, with no queued retry or replay. Hard kills, transport loss and unsupported commands cannot guarantee final delivery. Reporting failure does not fail the useful native launch.
 
-`tests/model-selection-launch.test.js` executes the real rendered launcher into a sealed runtime that fires the registered effective hook commands, including absent fresh files, resumed history, Herdr/activity Stop composition, forwarded settings and EXIT-only delivery. The reporter, parser/catalog/cursor and transport test files cover the value, identity and continuity guards. These fixtures never run a real agent runtime or start an environment daemon.
+`tests/model-selection-launch.test.js` executes the real rendered launcher into a sealed runtime that fires the registered effective hook commands, including absent fresh files, resumed history, Herdr/activity Stop composition, forwarded settings, a picker row added after launch and EXIT-only delivery. The reporter, parser/catalog/cursor and transport test files cover the value, identity and continuity guards. These fixtures never run a real agent runtime or start an environment daemon.
