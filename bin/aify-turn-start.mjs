@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { readContextRoom } from "../lib/context-room.mjs";
+import { readClaudeContext, readContextRoom } from "../lib/context-room.mjs";
 import { readCredential } from "../lib/credential-file.mjs";
 import { hostIsWsl, machineIdFor } from "../lib/machine-id.mjs";
 import { MODEL_SCAN_GRACE_MS, modelPromptScan, NO_MODEL_SCAN } from "../lib/model-prompt-scan.mjs";
@@ -59,10 +59,13 @@ async function main() {
   if (!sessionKey) return "";
   // A Codex subagent's turn, the only one that carries agent_id: its parent's turn already carried the rules.
   if (typeof input.agent_id === "string") return "";
-  // The context room is read beside the services, under the same due time; it never changes what they said.
+  // The context room is read beside the services, under the same due time; it never changes what they said. A Claude
+  // session's own count is used when there is one.
   modelScan = modelPromptScan(input);
   const roomPending = byDue(readContextRoom({ dueAt }).catch(() => ""), "");
-  const [added, room] = await Promise.all([serviceText(input, sessionKey, agentId, wslPending), roomPending]);
+  const claudePending = byDue(readClaudeContext(input), "");
+  const [added, envRoom, claudeRoom] = await Promise.all([serviceText(input, sessionKey, agentId, wslPending), roomPending, claudePending]);
+  const room = claudeRoom || envRoom;
   // The brief is ready. A scan still running gets a moment, or fast services would cut every one short; then it is left.
   const notice = await Promise.race([modelScan.line, new Promise((resolve) => setTimeout(resolve, Math.min(MODEL_SCAN_GRACE_MS, Math.max(0, remaining())), ""))]);
   return hookOutput([added, room].filter(Boolean).join("\n\n"), input.hook_event_name === "SessionStart" ? "SessionStart" : "UserPromptSubmit", notice);

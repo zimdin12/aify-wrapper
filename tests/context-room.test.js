@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { contextRoomLine, contextVerdict, readContextRoom } from "../lib/context-room.mjs";
+import { claudeContextLine, claudeContextTokens, readClaudeContext, contextRoomLine, contextVerdict, readContextRoom } from "../lib/context-room.mjs";
 import { answer, host, KEY, service } from "./turn-start-host.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -241,4 +242,37 @@ test("THE SERVICES' BRIEF IS BYTE-IDENTICAL when Env is absent, old or invalid; 
   const quiet = launch(t, env.endpoint);
   fs.writeFileSync(quiet.AIFY_SERVICE_REGISTRY, JSON.stringify({ version: 1, services: {} }));
   assert.equal(context(await runHook(quiet, CLAUDE)), "Context room: no reading (no live console for this launch).");
+});
+
+// Claude's transcript, in the fields that matter. Every count is invented.
+const answered = (input_tokens, cache_read_input_tokens, cache_creation_input_tokens, more = {}) => JSON.stringify({ type: "assistant", isSidechain: false, message: { role: "assistant", usage: { input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens: 999 } }, ...more });
+const COMPACTED = JSON.stringify({ type: "system", subtype: "compact_boundary", compactMetadata: { postTokens: 4242 } });
+test("claudeContextTokens: the last main-conversation answer's input, and nothing after a compaction or without one", () => {
+  const last = answered(3, 120000, 3453);
+  for (const [name, lines, expected] of [
+    ["the last of two", [answered(1, 1, 1), last], 123456], ["a subagent's answer after it", [last, answered(9, 9, 9, { isSidechain: true })], 123456],
+    ["an error record with no tokens after it", [last, answered(0, 0, 0)], 123456], ["a line cut short after it", [last, last.slice(0, 40)], 123456],
+    ["prose that names the fields", [last, JSON.stringify({ type: "user", message: { content: '"usage" "compact_boundary"' } })], 123456], ["no cache fields", [answered(7)], 7],
+    ["a compaction after it", [last, COMPACTED], null], ["an answer after the compaction", [answered(1, 1, 1), COMPACTED, last], 123456],
+    ["a new session", ['{"type":"user"}', ""], null], ["counts that are not whole numbers", [answered("3", 1, 1), answered(1.5, 1, 1), answered(-1, 5, 5)], null],
+  ]) assert.equal(claudeContextTokens(lines), expected, name);
+});
+
+test("claudeContextLine: a share only of a real auto-compact setting, and named as that", () => {
+  assert.equal(claudeContextLine(123456, "200000"), "Context room: 123,456 tokens used at the last answer, 62% of the 200,000 auto-compact is set to.");
+  for (const unset of [undefined, "", "0", "-5", "200k", "2e5"]) assert.equal(claudeContextLine(123456, unset), "Context room: 123,456 tokens used at the last answer.", String(unset));
+});
+
+test("readClaudeContext: input that names no readable transcript gives nothing and never throws", async () => {
+  for (const input of [null, {}, { hook_event_name: "UserPromptSubmit" }, { hook_event_name: "UserPromptSubmit", transcript_path: 7 }, { hook_event_name: "UserPromptSubmit", transcript_path: os.tmpdir() }]) assert.equal(await readClaudeContext(input), "", JSON.stringify(input));
+});
+
+test("A CLAUDE PROMPT CARRIES ITS OWN COUNT from the end of its transcript; a start, a compaction and a tail without one carry nothing", async (t) => {
+  const svc = await service(t, answer("OPERATOR RULE")), sealed = host(t, { endpoint: svc.endpoint, env: { AIFY_AGENT_ID: AGENT } }), file = path.join(sealed.HOME, "t.jsonl"), last = answered(3, 120000, 3453);
+  const said = async (lines, more = {}, env = {}) => { fs.writeFileSync(file, `${lines.join("\n")}\n`); return context(await runHook({ ...sealed, ...env }, { ...CLAUDE, transcript_path: file, ...more })); };
+  const counted = "OPERATOR RULE\n\nContext room: 123,456 tokens used at the last answer.";
+  assert.equal(await said([last]), counted); assert.equal(await said([last], {}, { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "200000" }), counted.replace("answer.", "answer, 62% of the 200,000 auto-compact is set to."));
+  for (const [name, lines, more] of [["session start", [last], { hook_event_name: "SessionStart", source: "resume" }], ["just compacted", [last, COMPACTED]], ["no answer yet", ["{}"]], ["an answer before the tail", [last, JSON.stringify({ type: "user", text: "x".repeat(600 * 1024) })]], ["no such file", [last], { transcript_path: `${file}.gone` }]]) assert.equal(await said(lines, more), "OPERATOR RULE", name);
+  // Over 512 MB, where a whole read into a string fails. Sparse: only its end is written.
+  fs.truncateSync(file, 600 * 1024 * 1024); fs.appendFileSync(file, `\n${last}\n`); assert.equal(context(await runHook(sealed, { ...CLAUDE, transcript_path: file })), counted);
 });
