@@ -36,13 +36,13 @@ test("A VALID READING renders only its validated numbers; over-window and anothe
     "Context room: 76,544 tokens left (123,456 of 200,000 used, read 14:05:00 UTC).");
 });
 
-test("AN EXPLICIT NO-READING gives Env's reason as a fixed text, never Env's own words", () => {
+test("AN EXPLICIT NO-READING gives Env's reason as a fixed text, never Env's own words, and nothing for the two lifelong reasons", () => {
   const lines = Object.fromEntries(["resident", "not-running", "unsupported-runtime", "no-footer", "screen-unreadable"]
     .map((reason) => [reason, contextRoomLine(contextVerdict(200, none(reason), identity), NOW)]));
   assert.deepEqual(lines, {
-    "resident": "Context room: no reading (this agent runs outside an aify-env console).",
+    "resident": "",
     "not-running": "Context room: no reading (no live console for this launch).",
-    "unsupported-runtime": "Context room: no reading (this runtime's console shows no figure aify-env reads).",
+    "unsupported-runtime": "",
     "no-footer": "Context room: no reading (the console's status bar shows no figure right now).",
     "screen-unreadable": "Context room: no reading (the console screen could not be read, or has not been read yet).",
   });
@@ -232,8 +232,13 @@ test("THE SERVICES' BRIEF IS BYTE-IDENTICAL when Env is absent, old or invalid; 
     const run = await runHook(sealed, CLAUDE);
     assert.equal(run.stdout, baseline.stdout, `Env ${name} changed the services' brief`);
   }
-  const env = await service(t, json(200, none("unsupported-runtime")));
+  for (const reason of ["resident", "unsupported-runtime"]) {
+    const env = await service(t, json(200, none(reason))), sealed = launch(t, env.endpoint); registry(sealed);
+    assert.equal((await runHook(sealed, CLAUDE)).stdout, baseline.stdout, `${reason} added to the services' brief`);
+    assert.equal(env.seen.length, 1, "control: the Env was asked and gave this reason");
+  }
+  const env = await service(t, json(200, none("not-running")));
   const quiet = launch(t, env.endpoint);
   fs.writeFileSync(quiet.AIFY_SERVICE_REGISTRY, JSON.stringify({ version: 1, services: {} }));
-  assert.equal(context(await runHook(quiet, CLAUDE)), "Context room: no reading (this runtime's console shows no figure aify-env reads).");
+  assert.equal(context(await runHook(quiet, CLAUDE)), "Context room: no reading (no live console for this launch).");
 });
