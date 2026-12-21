@@ -785,8 +785,8 @@ fi
 . "@@WRAPPER_DIR@@/bin/aify-tool-hook-json.sh" # Activity combines local append and working; off keeps the legacy hooks.
 AIFY_HERDR_WORKING=""
 AIFY_HERDR_EVENTS=""
-# Model reporting is a separate job; a partial/older helper directory keeps its previous hooks.
-AIFY_MODEL_HOOK="" AIFY_MODEL_STOP="" AIFY_MODEL_EVENTS=""
+# Model reporting is a separate job and adds nothing to a prompt or stop; a partial/older helper directory keeps its previous hooks.
+AIFY_MODEL_HOOK="" AIFY_MODEL_EVENTS=""
 unset AIFY_MODEL_SELECTION
 aify_model_selection_start() { :; }
 aify_model_selection_finish() { :; }
@@ -805,9 +805,8 @@ if aify_herdr_hooks_report 2>/dev/null; then
     \"PostToolUseFailure\": [ { \"hooks\": [ $(_aify_tool_hook "${AIFY_FILE_ACTIVITY-1}" "$AIFY_WRAPPER_DIR_FWD" failure) ] } ],
     \"Notification\": [ { \"matcher\": \"permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input\", \"hooks\": [ $(_aify_state_hook blocked) ] } ],
     \"PermissionRequest\": [ { \"hooks\": [ $(_aify_state_hook blocked) ] } ],
-    \"Stop\": [ { \"hooks\": [ $(_aify_state_hook idle)${AIFY_MODEL_HOOK} ] } ],
+    \"Stop\": [ { \"hooks\": [ $(_aify_state_hook idle) ] } ],
     \"StopFailure\": [ { \"hooks\": [ $(_aify_state_hook idle) ] } ]"
-  AIFY_MODEL_STOP="" # The Herdr Stop entry above already carries the scan; never duplicate a JSON key.
 elif [ "${AIFY_FILE_ACTIVITY-1}" = 1 ]; then
   AIFY_HERDR_EVENTS=",
     \"PostToolUse\": [ { \"hooks\": [ $(_aify_tool_hook "${AIFY_FILE_ACTIVITY-1}" "$AIFY_WRAPPER_DIR_FWD" success) ] } ],
@@ -818,17 +817,17 @@ if [ -n "$AIFY_OWN_SERVICE" ]; then
   _capture_hook="{ \"type\": \"command\", \"command\": \"node \\\"${AIFY_BRIDGE_DIR_FWD}/claude-session-hook.js\\\"\" }"
   _resident_hook="{ \"type\": \"command\", \"command\": \"node \\\"${AIFY_BRIDGE_DIR_FWD}/agent-state-event.mjs\\\" resident-started claude\" }"
   _start_hooks="$_capture_hook, $_resident_hook$AIFY_MODEL_HOOK, $_turn_hook"
-  _submit_hooks="$_capture_hook$AIFY_HERDR_WORKING$AIFY_MODEL_HOOK, $_turn_hook"
+  _submit_hooks="$_capture_hook$AIFY_HERDR_WORKING, $_turn_hook"
 else
   _start_hooks="$_turn_hook$AIFY_MODEL_HOOK"
-  _submit_hooks="$_turn_hook$AIFY_HERDR_WORKING$AIFY_MODEL_HOOK"
+  _submit_hooks="$_turn_hook$AIFY_HERDR_WORKING"
 fi
 AIFY_HOOK_SETTINGS="$(mktemp -t aify-hooks.XXXXXX.json 2>/dev/null || mktemp -t aify-hooks)"
 cat > "$AIFY_HOOK_SETTINGS" <<JSON
 {
   "hooks": {
     "SessionStart": [ { "hooks": [ $_start_hooks ] } ],
-    "UserPromptSubmit": [ { "hooks": [ $_submit_hooks ] } ]${AIFY_HERDR_EVENTS}${AIFY_MODEL_STOP}${AIFY_MODEL_EVENTS}
+    "UserPromptSubmit": [ { "hooks": [ $_submit_hooks ] } ]${AIFY_HERDR_EVENTS}${AIFY_MODEL_EVENTS}
   }
 }
 JSON

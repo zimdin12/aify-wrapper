@@ -22,7 +22,7 @@ const own = JSON.parse(fs.readFileSync(argv[ownIndex + 1], "utf8"));
 assert.equal(Object.hasOwn(own, "modelPicker"), false);
 const fired = [], said = [], late = env.STUB_LATE_PICKER === "1";
 function fire(event) {
-  const commands = (parsed.hooks?.[event] || []).flatMap((group) => group.hooks || []).filter((hook) => hook.command.includes("aify-model-selection.mjs"));
+  const commands = (parsed.hooks?.[event] || []).flatMap((group) => group.hooks || []).filter((hook) => hook.command.includes(event === "UserPromptSubmit" ? "aify-turn-start.mjs" : "aify-model-selection.mjs"));
   for (const hook of commands) {
     assert.notEqual(hook.async, true, `${event} scan must finish before the native process continues`);
     const payload = { hook_event_name: event, session_id: session, transcript_path: transcript, source: env.STUB_FRESH_MODEL === "1" ? "startup" : "resume" };
@@ -43,8 +43,8 @@ fire("SessionStart");
 if (late) {
   const file = path.join(env.HOME, ".claude", "settings.json"), user = JSON.parse(fs.readFileSync(file, "utf8"));
   user.modelPicker.options.push({ model: "provider/c", label: "C" }); fs.writeFileSync(file, JSON.stringify(user));
-  append("C"); fire("PostModelSwitch"); append("D"); fire("UserPromptSubmit"); fire("Stop"); append("E"); fire("SessionEnd");
-} else for (const [display, event] of [["A", "PostModelSwitch"], ["B", "UserPromptSubmit"], ["A", "Stop"], ["A", "SessionEnd"]]) { append(display); fire(event); }
+  append("C"); fire("PostModelSwitch"); append("D"); fire("PostModelSwitch"); append("E"); fire("SessionEnd");
+} else for (const [display, event] of [["A", "PostModelSwitch"], ["B", "UserPromptSubmit"], ["A", "SessionEnd"]]) { append(display); fire(event); }
 if (!late) append("B"); // No following native hook: the waiting launcher's EXIT drain must deliver this one.
 fs.writeFileSync(path.join(dir, "runtime-proof.json"), JSON.stringify({ fired, said, own, argv, marker: env.AIFY_MODEL_SELECTION, lifetime: env.AIFY_LIFETIME }));
 process.exit(17);

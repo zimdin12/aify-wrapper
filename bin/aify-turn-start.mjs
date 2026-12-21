@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Claude Code's SessionStart and UserPromptSubmit hook: adds what the registry's turn-start services say to the session
-// that is starting or compacted, and to each turn.
+// that is starting or compacted, and to each turn. On a prompt it also looks for a saved /model pick no event announced.
 // The logic is lib/turn-start.mjs; this file is its I/O. It ALWAYS exits 0. Everything after module load is bounded by
 // one absolute due time: stdin, the registry and the credentials are read asynchronously against it, the answer closes
 // at it with what had arrived, and a backstop just after it exits whatever is still pending.
@@ -12,6 +12,7 @@ import path from "node:path";
 import { readContextRoom } from "../lib/context-room.mjs";
 import { readCredential } from "../lib/credential-file.mjs";
 import { hostIsWsl, machineIdFor } from "../lib/machine-id.mjs";
+import { MODEL_SCAN_GRACE_MS, modelPromptScan, NO_MODEL_SCAN } from "../lib/model-prompt-scan.mjs";
 import { parseRegistry, TURN_START_DEADLINE_MS } from "../lib/registry.mjs";
 import { hookOutput, momentOf, runTurnStart, turnStartTargets } from "../lib/turn-start.mjs";
 import { WslFactsReader } from "../lib/wsl-facts.mjs";
@@ -20,7 +21,8 @@ const startedAt = Date.now();
 const dueAt = startedAt + TURN_START_DEADLINE_MS;
 const remaining = () => dueAt - Date.now();
 // The backstop: whatever is still pending just after the due time is abandoned, and the turn goes on without it.
-setTimeout(() => process.exit(0), TURN_START_DEADLINE_MS + 100).unref();
+setTimeout(() => { modelScan.release(); process.exit(0); }, TURN_START_DEADLINE_MS + 100).unref();
+let modelScan = NO_MODEL_SCAN;
 
 /** `promise`'s value, or `fallback` if the due time comes first. */
 function byDue(promise, fallback) {
@@ -58,9 +60,12 @@ async function main() {
   // A Codex subagent's turn, the only one that carries agent_id: its parent's turn already carried the rules.
   if (typeof input.agent_id === "string") return "";
   // The context room is read beside the services, under the same due time; it never changes what they said.
+  modelScan = modelPromptScan(input);
   const roomPending = byDue(readContextRoom({ dueAt }).catch(() => ""), "");
   const [added, room] = await Promise.all([serviceText(input, sessionKey, agentId, wslPending), roomPending]);
-  return hookOutput([added, room].filter(Boolean).join("\n\n"), input.hook_event_name === "SessionStart" ? "SessionStart" : "UserPromptSubmit");
+  // The brief is ready. A scan still running gets a moment, or fast services would cut every one short; then it is left.
+  const notice = await Promise.race([modelScan.line, new Promise((resolve) => setTimeout(resolve, Math.min(MODEL_SCAN_GRACE_MS, Math.max(0, remaining())), ""))]);
+  return hookOutput([added, room].filter(Boolean).join("\n\n"), input.hook_event_name === "SessionStart" ? "SessionStart" : "UserPromptSubmit", notice);
 }
 
 /** What the registry's turn-start services said for this turn, or "" when there are none or none answered. */
@@ -93,6 +98,8 @@ async function serviceText(input, sessionKey, agentId, wslPending) {
 main()
   .catch(() => "")
   .then((output) => {
-    if (output) process.stdout.write(output, () => process.exit(0));
-    else process.exit(0);
+    // The scan is ended before the process, or one cut short inside its lock would leave that lock behind.
+    const leave = () => modelScan.stop().finally(() => process.exit(0));
+    if (output) process.stdout.write(output, leave);
+    else leave();
   });

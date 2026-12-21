@@ -100,7 +100,7 @@ test("a malformed or foreign envelope or agent id is refused before any descript
   });
 });
 
-test("a missing, unreadable, malformed or foreign descriptor sends nothing", async (t) => {
+test("a missing, unreadable, malformed or foreign descriptor sends nothing, and no Env has answered", async (t) => {
   const cases = {
     "missing": { read: () => { throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); } },
     "not JSON": { descriptor: "{" },
@@ -117,7 +117,7 @@ test("a missing, unreadable, malformed or foreign descriptor sends nothing", asy
   };
   for (const [name, input] of Object.entries(cases)) await t.test(name, async () => {
     const { posted, sends } = await attempt(input);
-    assert.deepEqual({ posted, sends: sends.length }, { posted: false, sends: 0 });
+    assert.deepEqual({ posted, sends: sends.length }, { posted: null, sends: 0 });
   });
 });
 
@@ -127,20 +127,20 @@ test("only a bare http://127.0.0.1:port origin is a destination", async (t) => {
     "http://127.0.0.1:45678\n", "http://127.0.0.1", "http://127.0.0.1:0", "http://127.0.0.1:99999"]) {
     await t.test(JSON.stringify(url), async () => {
       const { posted, sends } = await attempt({ descriptor: { ...DESCRIPTOR, url } });
-      assert.deepEqual({ posted, sends: sends.length }, { posted: false, sends: 0 });
+      assert.deepEqual({ posted, sends: sends.length }, { posted: null, sends: 0 });
     });
   }
 });
 
-test("a redirected, refused or failed response is not posted, and is neither followed nor retried", async (t) => {
+test("a redirect or refusal is an answer, a network failure is none; neither is posted, followed or retried", async (t) => {
   const responses = {
-    "a redirect": () => ({ ok: false, status: 302, headers: { location: "http://example.com/" } }),
-    "a server error": () => ({ ok: false, status: 500 }),
-    "a network failure": () => { throw new TypeError("fetch failed"); },
+    "a redirect": [false, () => ({ ok: false, status: 302, headers: { location: "http://example.com/" } })],
+    "a server error": [false, () => ({ ok: false, status: 500 })],
+    "a network failure": [null, () => { throw new TypeError("fetch failed"); }],
   };
-  for (const [name, respond] of Object.entries(responses)) await t.test(name, async () => {
+  for (const [name, [answer, respond]] of Object.entries(responses)) await t.test(name, async () => {
     const { posted, sends } = await attempt({ respond });
-    assert.deepEqual({ posted, sends: sends.length }, { posted: false, sends: 1 });
+    assert.deepEqual({ posted, sends: sends.length }, { posted: answer, sends: 1 });
   });
 });
 
@@ -152,6 +152,6 @@ test("a receiver that never answers is abandoned at the deadline", { timeout: MO
     signal?.addEventListener("abort", () => { clearTimeout(socket); reject(signal.reason); }, { once: true });
   }) });
   const waited = performance.now() - started;
-  assert.equal(posted, false);
+  assert.equal(posted, null, "no answer is not a refusal");
   assert.ok(waited >= MODEL_POST_TIMEOUT_MS - 50 && waited < MODEL_POST_TIMEOUT_MS + 5000, `abandoned after ${Math.round(waited)} ms`);
 });

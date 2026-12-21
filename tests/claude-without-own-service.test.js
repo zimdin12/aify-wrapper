@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { rerenderLaunchers, recordDirFor } from "../lib/launcher-rerender.mjs";
 import { readRecords } from "../lib/render-record.mjs";
+import { HOOK, hookLayout } from "./hook-layout.mjs";
 import { ownerEnv, writePrivateCredential } from "./private-credential.mjs";
 import { sealedPath } from "./sealed-path.mjs";
 import { declareFixtureOwner } from "./sealed-registry.mjs";
@@ -70,7 +71,12 @@ function onlyDashboard(w, endpoint) {
   assert.equal(mcpServers["aify-dashboard"].headers["X-Aify-Agent-Id"], AGENT);
   const hooks = w.content("hooks.json");
   assert.ok(JSON.parse(hooks).hooks.SessionStart, "control: neutral hooks reached the runtime");
-  assert.match(hooks, /aify-turn-start\.mjs/);
+  // #40: this branch builds its own hook lists; a prompt starts no model work here either.
+  assert.deepEqual(hookLayout(JSON.parse(hooks).hooks), {
+    SessionStart: [["", HOOK.turn, HOOK.model]], UserPromptSubmit: [["", HOOK.turn]],
+    PostToolUse: [["", HOOK.tool("success")]], PostToolUseFailure: [["", HOOK.tool("failure")]],
+    PostModelSwitch: [["", HOOK.model]], SessionEnd: [["", HOOK.model]],
+  });
   assert.doesNotMatch(hooks, /claude-session-hook|agent-state-event|\.aify-comms/, "registry-only Claude must not configure own-service hooks");
   assert.doesNotMatch(w.content("args"), /--channels|--dangerously-load-development-channels|--strict-mcp-config/);
   assert.doesNotMatch(w.content("env"), /^(?:AIFY_LAUNCH_(?:SERVICE|ENDPOINT|MCP_TRANSPORT)|AIFY_CHANNELS_ENABLED|AIFY_CHANNEL_ROUTE)=/m);

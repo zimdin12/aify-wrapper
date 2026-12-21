@@ -31,7 +31,7 @@ async function world(t, extra = {}) {
   const fetchImpl = async (url, options) => { posted.push({ url: String(url), options, body: JSON.parse(options.body) }); return { ok: true }; };
   const reporter = new ModelSelectionReporter({ env, home, owns: () => owned, managed: null, fetchImpl, log: (line) => logs.push(line),
     folder: async () => { const dir = path.join(home, ".aify", "sessions", "test-agent"); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return { ok: true, dir }; }, ...extra });
-  return { home, env, file, own, reporter, posted, logs, lose: () => { owned = false; }, payload: (event = "Stop", more = {}) => ({ hook_event_name: event, session_id: SESSION, transcript_path: file, source: "startup", ...more }) };
+  return { home, env, file, own, reporter, posted, logs, lose: () => { owned = false; }, payload: (event = "PostModelSwitch", more = {}) => ({ hook_event_name: event, session_id: SESSION, transcript_path: file, source: "startup", ...more }) };
 }
 
 // The launch report sees only the original argv, and must not turn a missing option value into a model.
@@ -219,14 +219,14 @@ test("a picker row added after launch is saved, and stored so that its next pick
 
 test("a pick the stored picker resolves, and a trigger with no pick, never read the picker again", async (t) => {
   const w = await launched(t); w.picker([{ model: "provider/changed", label: "A" }]);
-  for (const display of ["A", "B", "A (default)"]) { append(w.file, display); await w.reporter.hook(w.payload("PostModelSwitch")); await w.reporter.hook(w.payload("UserPromptSubmit")); }
+  for (const display of ["A", "B", "A (default)"]) { append(w.file, display); await w.reporter.hook(w.payload("PostModelSwitch")); await w.reporter.prompt(w.payload("UserPromptSubmit")); }
   await w.reporter.hook(w.payload("SessionEnd")); await w.reporter.finish();
   assert.deepEqual(w.values(), ["provider/a", "provider/b", ""]); assert.equal(w.reads.length, 1, "only the launch may read the picker");
 });
 
 test("a pick that is still unknown saves nothing and is told once per pick, not on every prompt", async (t) => {
   const w = await launched(t); append(w.file, "Unknown"); await w.reporter.hook(w.payload("PostModelSwitch"));
-  for (const event of ["UserPromptSubmit", "Stop", "UserPromptSubmit"]) await w.reporter.hook(w.payload(event));
+  for (let i = 0; i < 3; i++) assert.equal(await w.reporter.prompt(w.payload("UserPromptSubmit")), "");
   const line = 'the model pick "Unknown" was not saved for test-agent: the model picker has no such entry';
   assert.deepEqual({ values: w.values(), told: w.told, reads: w.reads.length }, { values: [null], told: [line], reads: 2 });
   append(w.file, "Unknown"); await w.reporter.hook(w.payload()); assert.deepEqual(w.told, [line, line], "a second pick is its own loss");
@@ -270,6 +270,85 @@ test("a session whose launch did not record how to read its picker says so inste
   const w = await launched(t); const { picker, ...old } = w.state(); assert.ok(picker); fs.writeFileSync(w.reporter.file, JSON.stringify(old));
   w.picker([...ROWS, { model: "provider/c", label: "C" }]); append(w.file, "C"); await w.reporter.hook(w.payload());
   assert.deepEqual({ values: w.values(), reads: w.reads.length, told: w.told.length }, { values: [null], reads: 1, told: 1 }); assert.match(w.told[0], /restart the agent/);
+});
+
+// #40. Sessions launched before the change keep their prompt and stop registrations, and run this code after an update.
+test("a prompt or stop reaching the switch hook does nothing; the folder's custody is judged at launch only", async (t) => {
+  let folders = 0;
+  const w = await world(t, { folder: async () => { folders++; const dir = path.join(w.home, ".aify", "sessions", "test-agent"); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return { ok: true, dir }; } });
+  await w.reporter.initialize({ claimedAgent: "test-agent", ownSettings: w.own, argv: [] }); await w.reporter.hook(w.payload("SessionStart"));
+  const before = fs.readFileSync(w.reporter.file); append(w.file);
+  for (const event of ["UserPromptSubmit", "Stop"]) assert.deepEqual(await w.reporter.hook(w.payload(event)), { posted: false });
+  assert.deepEqual(fs.readFileSync(w.reporter.file), before, "a prompt or stop moved the cursor");
+  await w.reporter.hook(w.payload("PostModelSwitch")); await w.reporter.finish();
+  assert.deepEqual({ values: w.posted.map((p) => p.body.value), folders }, { values: [null, "provider/a"], folders: 1 });
+});
+
+test("a prompt reports a pick no event announced, once, whichever hook looks first", async (t) => {
+  const w = await launched(t), prompt = () => w.reporter.prompt(w.payload("UserPromptSubmit"));
+  append(w.file, "B"); assert.equal(await prompt(), ""); assert.deepEqual(w.values(), ["provider/b"]);
+  assert.equal(w.state().cursor.offset, fs.statSync(w.file).size); await prompt(); await w.reporter.hook(w.payload()); assert.equal(w.values().length, 1, "reported again");
+  append(w.file, "A"); await w.reporter.hook(w.payload()); await prompt(); assert.deepEqual(w.values(), ["provider/b", "provider/a"]);
+  for (const event of ["Stop", "SessionStart", "PostModelSwitch"]) { append(w.file, "B"); assert.equal(await w.reporter.prompt(w.payload(event)), ""); }
+  assert.equal(w.values().length, 2, "control: only a prompt is looked at"); assert.equal(w.reads.length, 1);
+});
+
+test("a prompt with nothing new writes nothing; one with new lines and no pick moves on", async (t) => {
+  const w = await launched(t), at = () => fs.statSync(w.reporter.file, { bigint: true }).mtimeNs, before = at();
+  await w.reporter.prompt(w.payload("UserPromptSubmit")); assert.equal(at(), before, "an unchanged transcript rewrote the state");
+  fs.appendFileSync(w.file, "{}\n"); await w.reporter.prompt(w.payload("UserPromptSubmit"));
+  assert.equal(w.state().cursor.offset, 3, "the next prompt would read these bytes again"); assert.equal(w.values().length, 0);
+});
+
+test("a prompt cut short after its report has consumed nothing, and the next one sends the same position", async (t) => {
+  const w = await launched(t), send = w.reporter.fetchImpl; append(w.file, "B"); let sent; const reached = new Promise((resolve) => { sent = resolve; });
+  w.reporter.fetchImpl = (...args) => { send(...args); sent(); return new Promise(() => {}); };
+  w.reporter.prompt(w.payload("UserPromptSubmit")); await reached; assert.equal(w.state().cursor.offset, 0, "consumed before the report was answered");
+  w.reporter.fetchImpl = send; await w.reporter.prompt(w.payload("UserPromptSubmit"));
+  const [first, again] = w.posted.slice(1).map((p) => p.body); assert.deepEqual(again, first); assert.equal(w.state().cursor.offset, again.endOffset);
+});
+
+test("a pick another hook takes during a prompt's report is not taken back", async (t) => {
+  const w = await launched(t), send = w.reporter.fetchImpl; append(w.file, "B"); let once = true;
+  w.reporter.fetchImpl = async (...args) => { if (once) { once = false; append(w.file, "A"); await w.reporter.hook(w.payload()); } return send(...args); };
+  await w.reporter.prompt(w.payload("UserPromptSubmit")); assert.equal(w.state().cursor.offset, fs.statSync(w.file).size, "the prompt moved the cursor back");
+  const held = w.values(); await w.reporter.finish(); assert.deepEqual(w.values(), held);
+});
+
+test("a prompt that finds no Env leaves the pick for the next one; a refusal is an answer and takes it", async (t) => {
+  const w = await launched(t), send = w.reporter.fetchImpl, prompt = () => w.reporter.prompt(w.payload("UserPromptSubmit"));
+  append(w.file, "B"); w.reporter.fetchImpl = async () => { throw new TypeError("fetch failed"); }; await prompt(); await prompt();
+  assert.equal(w.state().cursor.offset, 0, "an unanswered report consumed the pick"); assert.equal(w.logs.length, 2); assert.match(w.logs[0], /the next prompt sends it again/);
+  w.reporter.fetchImpl = send; await prompt(); assert.deepEqual(w.values(), ["provider/b"]);
+  append(w.file, "A"); let refused = 0; w.reporter.fetchImpl = async () => { refused++; return { ok: false }; }; await prompt(); await prompt();
+  assert.deepEqual({ refused, offset: w.state().cursor.offset }, { refused: 1, offset: fs.statSync(w.file).size });
+});
+
+test("an unknown pick is told once even while no Env answers", async (t) => {
+  const w = await launched(t), said = []; append(w.file, "Unknown"); w.reporter.fetchImpl = async () => { throw new TypeError("fetch failed"); };
+  for (let i = 0; i < 4; i++) said.push(await w.reporter.prompt(w.payload("UserPromptSubmit"))); assert.deepEqual(said.map(Boolean), [false, true, false, false]);
+});
+
+// The holder died and its pid belongs to a later process: this one, which started long after the lock says it was taken.
+test("a lock whose holder's pid was reused holds the hooks off, and the EXIT drain recovers it", async (t) => {
+  const w = await launched(t), lock = `${w.reporter.file}.lock`; append(w.file, "B"); fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, atMs: 1000, nonce: "x" }));
+  await w.reporter.hook(w.payload()); await assert.rejects(w.reporter.prompt(w.payload("UserPromptSubmit"))); assert.deepEqual(w.values(), []); assert.equal(fs.existsSync(lock), true, "control: the hooks could not tell");
+  await w.reporter.finish(); assert.deepEqual(w.values(), ["provider/b"]); assert.equal(fs.existsSync(lock), false);
+});
+
+test("the first prompt to meet an unknown pick only notes it; the next tells the operator once, and neither reads the picker", async (t) => {
+  const w = await launched(t), prompt = () => w.reporter.prompt(w.payload("UserPromptSubmit")); append(w.file, "Unknown");
+  assert.equal(await prompt(), ""); assert.deepEqual({ values: w.values(), offset: w.state().cursor.offset }, { values: [], offset: 0 }, "the first prompt took the pick");
+  assert.match(await prompt(), /^the model pick "Unknown" was not saved for test-agent: it is not in the model picker this session knows\. Switch to another model and pick it again/);
+  assert.equal(await prompt(), ""); assert.deepEqual({ values: w.values(), reads: w.reads.length }, { values: [null], reads: 1 });
+  append(w.file, "Unknown"); assert.equal(await prompt(), "", "a second pick of the same name is its own pick"); assert.match(await prompt(), /not saved/);
+});
+
+test("the switch hook still saves a pick a prompt has noted, and a newer pick replaces it", async (t) => {
+  const w = await launched(t), prompt = () => w.reporter.prompt(w.payload("UserPromptSubmit"));
+  append(w.file, "C"); await prompt(); w.picker([...ROWS, { model: "provider/c", label: "C" }]); await w.reporter.hook(w.payload("PostModelSwitch"));
+  assert.equal(await prompt(), ""); assert.deepEqual({ values: w.values(), told: w.told }, { values: ["provider/c"], told: [] });
+  append(w.file, "Unknown"); await prompt(); append(w.file, "B"); assert.equal(await prompt(), ""); assert.deepEqual(w.values(), ["provider/c", "provider/b"]);
 });
 
 test("no claimed identity means no state creation or POST", async (t) => {

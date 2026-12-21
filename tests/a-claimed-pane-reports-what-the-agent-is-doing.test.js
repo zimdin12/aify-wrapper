@@ -106,7 +106,7 @@ function launch({ env = {}, listFails = false } = {}) {
 
 const IN_A_PANE = { HERDR_ENV: "1", HERDR_PANE_ID: "w1:p2", HERDR_WORKSPACE_ID: "w1" };
 // Without a claimed pane: the session, model-selection and file-activity hooks, and none of the Herdr-only events.
-const OUTSIDE_HERDR_KEYS = ["PostModelSwitch", "PostToolUse", "PostToolUseFailure", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"];
+const OUTSIDE_HERDR_KEYS = ["PostModelSwitch", "PostToolUse", "PostToolUseFailure", "SessionEnd", "SessionStart", "UserPromptSubmit"];
 
 test("A CLAIMED PANE FOLLOWS THE AGENT: working, blocked, working again, idle", { skip: WIN }, () => {
   const { config, fire, reports } = launch({ env: IN_A_PANE });

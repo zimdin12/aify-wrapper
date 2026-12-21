@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { HOOK, hookLayout } from "./hook-layout.mjs";
 import { KNOWN, launch } from "./launch-to-a-stub-runtime.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,24 +53,32 @@ function runCase(forwarded = false, extraEnv = {}, fresh = false, userPicker = f
 function posts(result) { return (result.sessionFiles["test-agent/posts.jsonl"] || "").trim().split("\n").filter(Boolean).map(JSON.parse); }
 
 // Independently exercise Stop's two producers: a duplicate JSON key could erase either model or Herdr hooks.
-for (const [herdr, fresh] of [[false, false], [true, false], [false, true]]) test(`rendered ${herdr ? "Herdr/activity" : fresh ? "fresh" : "plain"} launcher registers all scan triggers and drains an unprompted last pick before releasing ownership`, () => {
+for (const [herdr, fresh] of [[false, false], [true, false], [false, true]]) test(`rendered ${herdr ? "Herdr/activity" : fresh ? "fresh" : "plain"} launcher scans at start, switch, prompt and end, adds no model hook to a prompt or stop, and drains an unprompted last pick before releasing ownership`, () => {
   const result = runCase(false, herdr ? { AIFY_HERDR_PANE_FILE: ({ dir }) => path.join(dir, "fixture-pane.json"), AIFY_FILE_ACTIVITY: "1" } : {}, fresh);
   assert.equal(result.run.status, 17, result.run.stderr);
   const proof = JSON.parse(result.sessionFiles["test-agent/runtime-proof.json"]);
-  assert.deepEqual(proof.fired, ["SessionStart", "PostModelSwitch", "UserPromptSubmit", "Stop", "SessionEnd"], "native effective settings lost a scan trigger");
+  assert.deepEqual(proof.fired, ["SessionStart", "PostModelSwitch", "UserPromptSubmit", "SessionEnd"], "native effective settings lost a scan trigger");
   assert.equal(proof.marker, proof.lifetime, "only this initialized lifetime may run model hooks");
   assert.equal(Object.hasOwn(proof.own, "modelPicker"), false);
-  const stop = proof.own.hooks.Stop.flatMap((group) => group.hooks);
-  assert.equal(stop.filter((hook) => hook.command.includes("aify-model-selection.mjs")).length, 1);
-  if (herdr) { assert.ok(stop.some((hook) => hook.command.includes("aify-herdr-state.sh") && hook.command.endsWith(" idle")), "model Stop erased Herdr's idle hook"); assert.ok(proof.own.hooks.PostToolUse, "activity hooks displaced"); }
+  // #40: every registration, so a prompt or stop that starts model work, or a neighbour lost with it, changes this.
+  assert.deepEqual(hookLayout(proof.own.hooks), {
+    SessionStart: [["", HOOK.capture, HOOK.resident, HOOK.model, HOOK.turn]],
+    UserPromptSubmit: [["", HOOK.capture, ...(herdr ? [HOOK.herdr("working")] : []), HOOK.turn]],
+    PostToolUse: [["", HOOK.tool("success")]], PostToolUseFailure: [["", HOOK.tool("failure")]],
+    ...(herdr ? {
+      Notification: [["permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input", HOOK.herdr("blocked")]],
+      PermissionRequest: [["", HOOK.herdr("blocked")]], Stop: [["", HOOK.herdr("idle")]], StopFailure: [["", HOOK.herdr("idle")]],
+    } : {}),
+    PostModelSwitch: [["", HOOK.model]], SessionEnd: [["", HOOK.model]],
+  });
   for (const event of ["SessionStart", "UserPromptSubmit"]) {
     const commands = proof.own.hooks[event].flatMap((group) => group.hooks).map((hook) => hook.command);
     assert.ok(commands.some((cmd) => cmd.includes("claude-session-hook.js")), "session capture displaced");
     assert.ok(commands.some((cmd) => cmd.includes("aify-turn-start.mjs")), "turn-start displaced");
   }
-  const sent = posts(result); assert.equal(sent.length, 6, "launch + five distinct native completions, including EXIT-only B");
+  const sent = posts(result); assert.equal(sent.length, 5, "launch + four completions, including the prompt's B and EXIT-only B");
   assert.equal(sent[0].source, "launch"); assert.equal(sent[0].value, "provider/a");
-  assert.deepEqual(sent.slice(1).map((body) => body.value), ["provider/a", "provider/b", "provider/a", "provider/a", "provider/b"]);
+  assert.deepEqual(sent.slice(1).map((body) => body.value), ["provider/a", "provider/b", "provider/a", "provider/b"]);
   for (let i = 1; i < sent.length; i++) { assert.equal(sent[i].session, KNOWN); assert.equal(sent[i].source, "model-command"); if (i > 1) assert.ok(sent[i].endOffset > sent[i - 1].endOffset); }
 });
 
@@ -82,7 +91,7 @@ test("a picker row added after launch is saved by the registered hook; an unknow
   assert.deepEqual(posts(result).map((body) => body.value), ["provider/a", "provider/c", null, null], result.run.stderr);
   const notSaved = (label) => `[claude-aify] the model pick "${label}" was not saved for test-agent: the model picker has no such entry`;
   assert.deepEqual(proof.said.map(([event, out]) => [event, out && JSON.parse(out)]),
-    [["SessionStart", ""], ["PostModelSwitch", ""], ["UserPromptSubmit", { systemMessage: notSaved("D") }], ["Stop", ""], ["SessionEnd", ""]]);
+    [["SessionStart", ""], ["PostModelSwitch", ""], ["PostModelSwitch", { systemMessage: notSaved("D") }], ["SessionEnd", ""]]);
   assert.deepEqual(result.run.stderr.split(/\r?\n/).filter((line) => line.includes("was not saved")), [notSaved("E")]);
 });
 
