@@ -98,9 +98,15 @@ line. Malformed data or an incomplete LF-terminated record becomes a gap, never
 successful empty history. Preserve immutable event IDs and bodies on every retry.
 Use the original pre-append clocks as a conservative age origin, never first poll,
 restart, observation time or resend. Expire at the original maximum age or sooner.
-A rollback, reboot, invalid clock or wall/uptime elapsed disagreement beyond 2000 ms
-means unknown age and a gap, not renewed freshness. Keep cross-poll clock continuity
-in consumer state. Arbitrary undetectable clock changes remain unqualified.
+
+An event's age is the larger of two elapsed times since it was written: by the wall
+clock, and by the time since boot. A wall clock that steps back does not make an
+event a gap. If the time since boot is lower than when the event was written, the
+host has rebooted, the age is unknown, and the event becomes a gap. One case is not
+detected: the host rebooted, its wall clock was set back, and it has since been up
+longer than it was at the write. Such an event can be sent although it is older than
+`maxAgeMs`. An invalid clock also means an unknown age and a gap. Keep cross-poll
+clock continuity in consumer state, so that a reboot between two polls is seen.
 
 A retained `.loss` means persistent source uncertainty; `uncertain` means root-wide
 unknown producer coverage without fabricating an unretained source. An ACK alone
