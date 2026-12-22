@@ -48,7 +48,8 @@ const MISTAKES = {
   "node-from-path": [["switching"], /^installed: aify-env from .*not on the stack's own copy/],
   "keeps-node": [["update while a command runs"], /^the update moved the stack to the Node that is active now/],
   "overwrites": [["files that are not ours"], /^the install stops at files that are not ours/],
-  "silent-off-path": [["command folder not on PATH"], /^the install ends with an error/],
+  "silent-off-path": [["command folder not on PATH"], /^the install says that only the PATH step is missing/],
+  "plain-error-off-path": [["command folder not on PATH"], /^the install says that only the PATH step is missing: exit 78/],
   ...(WINDOWS && { "rewrites-cmd": [["update while a command runs"], /^the command that ran across the update ended normally/] }),
 };
 for (const [fault, [parts, expected]] of Object.entries(MISTAKES)) {

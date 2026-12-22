@@ -117,5 +117,5 @@ replace(path.join(root, "stack.json"), JSON.stringify({
 const first = process.env.PATH.split(path.delimiter).some((dir) => { try { return fs.realpathSync.native(dir) === fs.realpathSync.native(commands); } catch { return false; } });
 if (!first && fault !== "silent-off-path") {
   process.stderr.write(`command folder on PATH: failed. Add ${commands} to PATH.\n`);
-  process.exitCode = 1;
+  process.exitCode = fault === "plain-error-off-path" ? 78 : 79;
 }

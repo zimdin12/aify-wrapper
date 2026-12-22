@@ -33,6 +33,8 @@ const ASK = {
   "aify-herdr-pane": { args: ["--help"], says: /usage/i },
   "herdr-aify": { args: ["--help"], says: /usage/i },
 };
+/** The install's own exit codes, from the format: refused or failed, and everything done but the PATH step. */
+const REFUSED = 78, ONLY_PATH_MISSING = 79;
 /** Commands started at the same time. */
 const LANES = 4;
 const SHELLS = WINDOWS
@@ -209,7 +211,7 @@ export class StackInstallTest {
     const untouched = (names) => names.every((name) => { try { return fs.readFileSync(path.join(profile.commands, name), "utf8") === `mine: ${name}`; } catch { return false; } });
 
     const stopped = await this.#install(profile);
-    this.#check("the install stops at files that are not ours", stopped.status !== 0 && this.#record(profile).state === "none", `exit ${stopped.status}`);
+    this.#check("the install stops at files that are not ours", stopped.status === REFUSED && this.#record(profile).state === "none", `exit ${stopped.status}`);
     this.#check("it names each of them", files.every((name) => stopped.said.includes(name)), stopped.said.slice(-600));
     this.#check("it has changed nothing", untouched([...files, ...unrelated]) && fs.readdirSync(profile.commands).length === files.length + unrelated.length);
 
@@ -225,7 +227,7 @@ export class StackInstallTest {
 
   async #notOnPath(profile) {
     const ran = await this.#install(profile, { commandsOnPath: false });
-    this.#check("the install ends with an error", ran.status !== 0, `exit ${ran.status}`);
+    this.#check("the install says that only the PATH step is missing", ran.status === ONLY_PATH_MISSING, `exit ${ran.status}: ${ran.said.slice(-600)}`);
     this.#check("it names the folder to add", ran.said.replaceAll("\\", "/").includes(profile.commands.replaceAll("\\", "/")), ran.said.slice(-600));
     this.#sound(profile, "once the folder is on PATH");
   }
