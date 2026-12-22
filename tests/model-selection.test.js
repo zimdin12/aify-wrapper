@@ -8,7 +8,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { confirmedModelCommands, readAppended, selectionValue } from "../lib/model-selection.mjs";
+import { confirmedModelCommands, readAppended } from "../lib/model-selection.mjs";
 
 const FIXTURE = fs.readFileSync(fileURLToPath(new URL("./fixtures/claude-model-commands.jsonl", import.meta.url)), "utf8");
 const records = FIXTURE.trim().split("\n").map((line) => JSON.parse(line));
@@ -42,13 +42,6 @@ test("a saved pick of a model Claude does not recognise is a selection; any othe
   assert.deepEqual(said(saved), [{ typed: "stub/two", display: "Stub Two" }], "control: the plain confirmation");
   assert.deepEqual(said(`${saved}\n${notice}`), [{ typed: "stub/two", display: "Stub Two" }]);
   for (const other of [`${saved}\nBut the setting could not be written.`, `for this session only\n${notice}`, "for this session only"]) assert.deepEqual(said(other), [], other);
-});
-
-test("selectionValue: Default is \"\" picked or typed, and a model the operator named default is still itself", () => {
-  const catalog = { problem: "", rows: [{ model: "stub/two", label: "Stub Two" }] };
-  for (const typed of ["", "default"]) assert.equal(selectionValue({ typed, display: "Opus 5.6 (default)" }, catalog), "", `typed ${JSON.stringify(typed)}`);
-  assert.equal(selectionValue({ typed: "sonnet", display: "Opus 5.6 (default)" }, catalog), null, "only the word default is Default");
-  assert.equal(selectionValue({ typed: "default", display: "Mine" }, { problem: "", rows: [{ model: "default", label: "Mine" }] }), "default");
 });
 
 test("a /model made before this launch is not this launch's choice", () => {

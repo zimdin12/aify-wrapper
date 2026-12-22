@@ -787,7 +787,7 @@ AIFY_HERDR_WORKING=""
 AIFY_HERDR_EVENTS=""
 # Model reporting is a separate job and adds nothing to a prompt or stop; a partial/older helper directory keeps its previous hooks.
 AIFY_MODEL_HOOK="" AIFY_MODEL_EVENTS=""
-unset AIFY_MODEL_SELECTION
+AIFY_MODEL_STARTED=""
 aify_model_selection_start() { :; }
 aify_model_selection_finish() { :; }
 if [ -r "@@WRAPPER_DIR@@/bin/aify-model-selection.sh" ]; then
@@ -932,7 +932,7 @@ aify_finish_launch_setup() {
   if [ "$AIFY_SESSION_MODE" = managed ] && [ -n "${AIFY_ENV_INSTANCE:-}" ] && [ -n "${AIFY_LIFETIME:-}" ] &&
      [ -n "${AIFY_DEFINITION_INCARNATION:-}" ] && [ -n "${AIFY_DEFINITION_REVISION:-}" ]; then ready_required=true; fi
   aify_lifetime_start "${CLAUDE_AIFY_AGENT_ID:-}" claude "$AIFY_SESSION_MODE" SessionStart || exit $?
-  aify_model_selection_start "${CLAUDE_AIFY_AGENT_ID:-}" "${CLAUDE_RESUME_ID:-}" "${AIFY_HOOK_NAMED:-$AIFY_HOOK_SETTINGS}" "${CLAUDE_AIFY_PASSTHRU[@]}"
+  aify_model_selection_start "${CLAUDE_AIFY_AGENT_ID:-}" "${CLAUDE_RESUME_ID:-}" "${CLAUDE_AIFY_PASSTHRU[@]}"
   if [ "$ready_required" = true ] || [ -n "$AIFY_PRIVATE_LAUNCH_READY_TOKEN" ]; then
     if [ "$ready_required" != true ] || [ -z "$AIFY_PRIVATE_LAUNCH_READY_TOKEN" ] || [ "$CLAUDE_AIFY_AGENT_ID" != "${AIFY_LIFETIME_AGENT:-}" ] ||
        ! node "$AIFY_WRAPPER_DIR_FWD/bin/aify-launcher-ready.mjs" >/dev/null 2>&1 <<< "$AIFY_PRIVATE_LAUNCH_READY_TOKEN"; then

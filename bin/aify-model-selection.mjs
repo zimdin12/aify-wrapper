@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// init <claimed-agent> <resolved-resume-id> <own-hook-settings> -- <original-launch-argv...>
+// init <claimed-agent> <resolved-resume-id> -- <original-launch-argv...>
 // hook < native hook JSON, or finish with no stdin. Reporting errors are best-effort; the launcher owns runtime status.
 import { isMainModule } from "../lib/main-module.mjs";
 import { ModelSelectionReporter } from "../lib/model-selection-reporter.mjs";
@@ -20,14 +20,13 @@ function hookInput(stream) {
 }
 
 export async function modelSelectionMain(argv = process.argv.slice(2), env = process.env) {
-  const [mode, claimedAgent, resumeId, ownSettings, separator, ...original] = argv;
-  if (mode !== "init" && (!env.AIFY_LIFETIME || env.AIFY_MODEL_SELECTION !== env.AIFY_LIFETIME)) return;
+  const [mode, claimedAgent, resumeId, separator, ...original] = argv;
+  if (!env.AIFY_LIFETIME) return;
   const reporter = new ModelSelectionReporter({ env });
   if (mode === "init") {
     if (separator !== "--") return;
-    const result = await reporter.initialize({ claimedAgent, resumeId, ownSettings, argv: original });
-    if (result.ready) process.stdout.write(env.AIFY_LIFETIME);
-    else if (claimedAgent) process.stderr.write(`[claude-aify] model selection reporting unavailable: ${result.problem}\n`);
+    const result = await reporter.initialize({ claimedAgent, resumeId, argv: original });
+    if (!result.ready && claimedAgent) process.stderr.write(`[claude-aify] model selection reporting unavailable: ${result.problem}\n`);
   } else if (mode === "hook") {
     const payload = await hookInput(process.stdin);
     if (payload) await reporter.hook(payload);
@@ -35,8 +34,10 @@ export async function modelSelectionMain(argv = process.argv.slice(2), env = pro
 }
 
 if (isMainModule(import.meta.url)) {
-  const deadline = setTimeout(() => { process.stderr.write("[claude-aify] model selection helper deadline; not queued\n"); process.exit(0); }, 4000);
-  deadline.unref();
+  // For the hooks, which Claude Code stops at 5 s. The launch step has none: each thing it waits for has its own limit, and
+  // ending it early would leave the whole session without saved picks.
+  const deadline = process.argv[2] === "init" ? null
+    : setTimeout(() => { process.stderr.write("[claude-aify] model selection helper deadline; not queued\n"); process.exit(0); }, 4000).unref();
   modelSelectionMain().catch(() => process.stderr.write("[claude-aify] model selection helper failed; not queued\n"))
     .finally(() => clearTimeout(deadline));
 }
