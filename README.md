@@ -155,7 +155,7 @@ manifest does not list (node_modules, untracked files) are reported, not failed.
 
 A `package` from git is approved by `{kind, repo, entries}`, and its revision comes from the spec. That revision must
 be a full 40-hex commit, and the artifact carries no `sha256`. After the probes pass, connect runs
-`npm install --prefix ~/.aify/packages/<service>/<id>/<revision> --ignore-scripts=false --omit=optional github:<repo>#<revision>`
+`npm install --prefix ~/.aify/packages/<service>/<id>/<revision> --ignore-scripts=false --allow-git=all --omit=optional github:<repo>#<revision>`
 (`--package-root` and `--npm-cli` override where it installs and which npm it runs). The flag asks npm to omit
 optional dependencies from new bridge prefixes. Scripts stay on because a package can build in `prepare`, and
 npm may still install optional build dependencies in its temporary Git checkout. Connect reuses a verified prefix
