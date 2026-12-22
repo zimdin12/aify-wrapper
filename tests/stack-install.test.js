@@ -52,6 +52,7 @@ test("the record's folder is the one the format names on each system", () => {
   const home = "/home/u";
   assert.equal(stackRoot({ env: { LOCALAPPDATA: "D:\\Local" }, home: "C:\\Users\\u", platform: "win32" }), "D:\\Local\\aify");
   assert.equal(stackRoot({ env: {}, home: "C:\\Users\\u", platform: "win32" }), "C:\\Users\\u\\AppData\\Local\\aify");
+  assert.equal(stackRoot({ env: { LOCALAPPDATA: "Local" }, home: "C:\\Users\\u", platform: "win32" }), "C:\\Users\\u\\AppData\\Local\\aify");
   assert.equal(stackRoot({ env: { XDG_DATA_HOME: "/data" }, home, platform: "linux" }), "/data/aify");
   assert.equal(stackRoot({ env: {}, home, platform: "linux" }), "/home/u/.local/share/aify");
   assert.equal(stackRoot({ env: { XDG_DATA_HOME: "data" }, home, platform: "linux" }), "/home/u/.local/share/aify");
