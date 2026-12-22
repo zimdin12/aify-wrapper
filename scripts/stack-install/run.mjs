@@ -3,6 +3,7 @@
 //
 //   node scripts/stack-install/run.mjs --installer <install.sh> --node-a <node> --node-b <node> [--node-old <node>]
 //     [--set <NAME>=<value>]... [-- <installer arguments>]
+//   node scripts/stack-install/codex-and-hermes.mjs   the same question for codex-aify and hermes-aify, on its own
 //
 // A <node> is a folder that holds one, for example one of nvm's, which is only read; or a version such as 24.1.0, which is
 // downloaded from nodejs.org into .check-output/nodes and checked (fetch-node.mjs). The installer is aify-env's own
@@ -147,12 +148,23 @@ export class StackInstallTest {
 
     profile.use("b");
     await this.#allCommandsStart(profile, "after switching Node");
+    await this.#doctorAgrees(profile, "after switching Node");
     await this.#namesWhatIsWrong(profile);
     profile.remove("a");
     await this.#allCommandsStart(profile, "after removing the version that installed it");
+    await this.#doctorAgrees(profile, "after removing the version that installed it");
     if (this.#names.includes("aify-wrapper-install")) await this.#claudeStarts(profile);
     profile.use(null);
     await this.#allCommandsStart(profile, "with no Node on PATH");
+    await this.#doctorAgrees(profile, "with no Node on PATH");
+  }
+
+  /** What `aify-env doctor` says about the stack. Its other rows ask a running aify-env, and a profile has none. */
+  async #doctorAgrees(profile, when) {
+    if (!this.#names.includes("aify-env")) return;
+    const [program, args] = Object.values(SHELLS)[0](["aify-env", "doctor"]);
+    const { status, stdout, stderr } = await start(program, args, { env: { ...profile.env(), AIFY_STACK_PROBE_HOLD: "" }, cwd: profile.home, timeout: 120_000 });
+    this.#check(`${when}: aify-env doctor finds the stack in order`, /^\s*ok\s+stack\s/m.test(stdout), `exit ${status}: ${/^.*\bstack\b.*$/m.exec(stdout)?.[0] ?? (stderr || stdout).trim().slice(-300)}`);
   }
 
   /** A link's own target is read from the folder the link is in, not from the one the user stands in. */
