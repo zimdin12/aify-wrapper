@@ -165,7 +165,11 @@ if [ "$_aify_owner_seen" = true ] && [[ "$_aify_owner_raw" != *@@* ]]; then
     _aify_owner_native="$(cygpath -m "$_aify_owner_raw" 2>/dev/null)" || _aify_owner_native=unavailable
   fi
 fi
-printf -v _aify_owner_word '%q' "$_aify_owner_native"
+# IN DOUBLE QUOTES, not `printf %q`: with no locale set, which is how a container or a cmd window starts bash, %q spells
+# every letter outside ASCII as octal, $'\303\266', and the reader of these lines refuses that. What double quotes would
+# expand was refused above, except in what cygpath added.
+case "$_aify_owner_native" in *[\"\$\`]*) _aify_owner_native=unavailable ;; esac
+_aify_owner_word="\"${_aify_owner_native//\\/\\\\}\""
 printf -v _aify_stamp 'HARNESS_TEMPLATE_NAME=%s\nHARNESS_TEMPLATE_SHA256="%s"\nHARNESS_TEMPLATE_OWNER_ROOT=%s' \
   "$_aify_template_word" "$_aify_template_sha" "$_aify_owner_word"
 case "$text" in

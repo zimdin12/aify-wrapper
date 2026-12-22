@@ -45,6 +45,12 @@ for(const client of ['claude','codex','hermes','pi'])test(`${client} actual rend
  assert.equal(/^HARNESS_TEMPLATE_SHA256="([^"]+)"$/m.exec(text)?.[1],sha(fs.readFileSync(path.join(w.owner,`wrappers/${client}-aify.sh.in`))));
  const {run,report}=check(w);assert.equal(run.status,0,run.stdout+run.stderr);assert.equal(report.ok,true);assert.ok(reason(report,'template','current'));
 });
+// Without a locale is how a container, and Git Bash started from cmd.exe, runs it.
+for(const LC_ALL of [undefined,'C.UTF-8'])test(`an owner folder with a letter outside ASCII is read back, rendered with ${LC_ALL??'no locale'}`,()=>{
+ const w=world(),owner=path.join(w.dir,'j\u00f6rg & co');fs.renameSync(w.owner,owner);w.owner=owner;made(w,{env:{LANG:undefined,LC_CTYPE:undefined,LC_ALL}});
+ const {run,report}=check(w);assert.equal(run.status,0,run.stdout+run.stderr);assert.ok(reason(report,'template','current'));
+ assert.equal(readRecords(w.records)[0].ownerRoot,owner.replaceAll('\\','/'));
+});
 test('template drift is stale with typed SHA evidence and strict failure',()=>{
  const w=world(),template=path.join(w.owner,'wrappers/pi-aify.sh.in'),installed=sha(fs.readFileSync(template));made(w);fs.appendFileSync(template,'\n# changed owner template\n');
  const direct=compareTemplateSource({wrapperRoot:w.owner,template:'pi-aify.sh.in',templateSha:installed});
