@@ -10,7 +10,9 @@
 // AIFY_INSTALL_WRAPPER_SOURCE to test an aify-wrapper that aify-env does not pin yet; the profile's own variables win.
 //
 // IT REFUSES TO START when it could reach this computer's own PATH, ~/.local/bin or nvm (sealed-profile.mjs), and it
-// compares those before and after. Exit 0 only when every check passed; a check that could not run counts as a failure.
+// compares those before and after. A Linux with its own Node in /usr/bin is refused too: use a container there, such as
+// node:22-bookworm, whose Node is in /usr/local (--node-a /usr/local). Exit 0 only when every check passed; a check that
+// could not run counts as a failure.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";

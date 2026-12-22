@@ -52,6 +52,12 @@ function systemFolders() {
   return { git: [path.join(gitRoot, "usr", "bin"), path.join(gitRoot, "cmd")], always: [path.join(windows, "System32"), path.join(windows, "System32", "WindowsPowerShell", "v1.0"), windows] };
 }
 
+/**
+ * The start of the profile folder's name: letters that a path can lose on its way through a script. On Linux npm builds
+ * node-pty, and node-gyp's Makefile breaks on a space or an "&" in the home folder's path, so there it has neither.
+ */
+const NAME = WINDOWS ? "aify st\u00e4ck & test " : "aify-st\u00e4ck-test-";
+
 export class SealedProfile {
   /** A new profile. `nodes` maps a version label to a folder holding that Node and its npm; both are only read. */
   static async create({ nodes, ...rest }) {
@@ -61,7 +67,7 @@ export class SealedProfile {
   }
 
   constructor({ names, parent = os.tmpdir() }) {
-    this.root = fs.realpathSync.native(fs.mkdtempSync(path.join(parent, "aify st\u00e4ck & test ")));
+    this.root = fs.realpathSync.native(fs.mkdtempSync(path.join(parent, NAME)));
     this.names = names;
     this.home = path.join(this.root, "home");
     this.commands = path.join(this.home, ".local", "bin");
