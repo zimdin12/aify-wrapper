@@ -147,6 +147,8 @@ test('A RECOVERY SERVES THE TOKEN, AND WITHOUT aify-env THE PORT, THE VISIBLE TU
   await ensureGateway({ agentId: 'pc-other-agent', env: { ...ENV, AIFY_HERMES_GATEWAY_URL: LAUNCH }, logDir: 'L', endpoint: () => BASE,
     fetchImpl: env.fetchImpl, start: started(recorded), stop: async () => {} });
   assert.deepEqual(recorded.map(({ port, token }) => ({ port, token })), [{ port: 9341, token: 'launch-token' }], "aify-env's port, the same token");
+  assert.deepEqual(env.asked[0].body, { instance: 'default', lifetime: LIFETIME, action: 'prepare', token: 'launch-token' },
+    'aify-env gets the token too: a live gateway is proven with it, because its page no longer says it');
   // CONTROL: a first launch carries no launch URL, so its gateway mints a fresh token on the port it is given.
   const first = [];
   await ensureGateway({ agentId: 'pc-other-agent', env: RESIDENT, logDir: 'L', endpoint: () => null, pickPort: async () => 8868,

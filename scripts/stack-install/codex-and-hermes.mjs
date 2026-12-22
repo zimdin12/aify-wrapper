@@ -55,11 +55,11 @@ try {
   const node22 = path.join(profile.nvm, "a", WIN ? "node.exe" : "bin/node"), third = path.join(helper, WIN ? "node.exe" : "node");
   fs.copyFileSync(node22, third); fs.chmodSync(third, 0o755);
   fs.writeFileSync(path.join(helper, "listen.cjs"), 'require("net").createServer((s) => { s.on("error", () => {}); s.end(); }).listen(Number(process.argv[2].split(":").pop()), "127.0.0.1"); setTimeout(() => process.exit(), 30000);\n');
-  // A gateway as the launcher checks it: an index page with the token, and /api/ws that opens.
+  // A gateway as Hermes 1.0.8 is one: its page carries no token, and /api/ws opens only with the one it was started with.
   const gateway = `const http = require("http"), crypto = require("crypto");
 const port = Number(process.argv[process.argv.indexOf("--port") + 1]), token = process.env.HERMES_DASHBOARD_SESSION_TOKEN;
-const server = http.createServer((q, r) => { r.setHeader("connection", "close"); r.end('<script>window.__HERMES_SESSION_TOKEN__ = "' + token + '"</script>'); });
-server.on("upgrade", (q, socket) => { socket.on("error", () => {}); const accept = crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+const server = http.createServer((q, r) => { r.setHeader("connection", "close"); r.end("<html></html>"); });
+server.on("upgrade", (q, socket) => { socket.on("error", () => {}); if (new URL(q.url, "http://x").searchParams.get("token") !== token) return socket.end("HTTP/1.1 403 Forbidden\\r\\n\\r\\n"); const accept = crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
   socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n"); setTimeout(() => socket.destroy(), 500); });
 server.listen(port, "127.0.0.1"); setTimeout(() => process.exit(), 30000);\n`;
   fs.writeFileSync(path.join(helper, "gateway.cjs"), gateway);

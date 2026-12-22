@@ -1,5 +1,5 @@
 // A hermes gateway is ready only when its socket opens, and a start that cannot serve says why at once (0.9.10: the
-// start moved here from the comms bridge). Driven against a fake hermes: spawn, index and socket are stand-ins.
+// start moved here from the comms bridge). Driven against a fake hermes: spawn and socket are stand-ins.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,18 +9,18 @@ import { test } from 'node:test';
 import { bootFailure, ownerEnv, startGateway } from '../lib/hermes-gateway-start.mjs';
 
 const TOKEN = 'tok-123';
-// Nothing listens: the gateway, its index and its socket are fakes; the port is only what the start is told.
+// Nothing listens: the gateway and its socket are fakes; the port is only what the start is told.
 const PORT = 9341;
-const page = (token) => `<script>window.__HERMES_SESSION_TOKEN__ = "${token}";</script>`;
 
 /**
- * A fake hermes. `serves` is when the index starts answering (false: never); `socket` whether /api/ws opens. Its index
- * carries the preset HERMES_DASHBOARD_SESSION_TOKEN, as hermes' does (web_server.py), unless `servesToken` says otherwise.
+ * A fake hermes. `serves` is when its socket starts answering (false: never), `accepts` the token it takes: the preset
+ * HERMES_DASHBOARD_SESSION_TOKEN, as hermes does, unless named; `anyToken` takes every one. A refusal ends as `refusal`
+ * says; `holds` answers nothing.
  */
-function fakeHermes(t, { serves = 0, socket = true, writes = '', exitWith = null, servesToken = null } = {}) {
+function fakeHermes(t, { serves = 0, accepts = null, anyToken = false, refusal = 'error', holds = false, onProbe = () => {}, writes = '', exitWith = null } = {}) {
   const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aify-gateway-'));
   t.after(() => fs.rmSync(logDir, { recursive: true, force: true }));
-  const calls = [];
+  const calls = [], sockets = [];
   let started = null;
   let preset = null;
   const spawn = (cmd, args, options) => {
@@ -34,17 +34,21 @@ function fakeHermes(t, { serves = 0, socket = true, writes = '', exitWith = null
     if (exitWith !== null) setImmediate(() => child.emit('exit', exitWith, null));
     return child;
   };
-  const fetchImpl = async () => {
-    if (serves === false || started === null || Date.now() - started < serves) throw new Error('ECONNREFUSED');
-    return { ok: true, text: async () => page(servesToken ?? preset) };
-  };
   class WebSocketImpl {
     #listeners = {};
-    constructor(url) { this.url = url; setImmediate(() => this.#listeners[socket ? 'open' : 'error']?.()); }
+    constructor(url) {
+      onProbe();
+      const serving = serves !== false && started !== null && Date.now() - started >= serves;
+      const takes = serving && (anyToken || url === `ws://127.0.0.1:${PORT}/api/ws?token=${accepts ?? preset}`);
+      this.token = new URL(url).searchParams.get('token');
+      sockets.push(this);
+      if (!holds) setImmediate(() => this.say(takes ? 'open' : refusal));
+    }
+    say(name) { this.#listeners[name]?.(); }
     addEventListener(name, listener) { this.#listeners[name] = listener; }
-    close() {}
+    close() { this.closed = true; }
   }
-  return { logDir, calls, spawn, fetchImpl, WebSocketImpl };
+  return { logDir, calls, sockets, spawn, WebSocketImpl };
 }
 
 test('READY WHEN THE SOCKET OPENS: the start answers the socket url, tied to the agent and not to this process', async (t) => {
@@ -54,7 +58,7 @@ test('READY WHEN THE SOCKET OPENS: the start answers the socket url, tied to the
   // turns to aify-env with it (moved from comms' agent-state-event test, G5).
   const binding = { AIFY_ENV_URL: 'http://127.0.0.1:9', AIFY_ENV_INSTANCE: 'test', AIFY_LIFETIME: 'L', AIFY_AGENT_ID: 'pc-other-agent' };
   const ready = await startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, env: { PATH: 'x', HERMES_PARENT_NONCE: 'inherited', ...binding },
-    token: TOKEN, onSpawn: (pid) => spawned.push(pid), spawn: h.spawn, fetchImpl: h.fetchImpl, WebSocketImpl: h.WebSocketImpl, intervalMs: 5 });
+    token: TOKEN, onSpawn: (pid) => spawned.push(pid), spawn: h.spawn, WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 });
   assert.deepEqual(ready, { port: PORT, token: TOKEN, wsUrl: `ws://127.0.0.1:${PORT}/api/ws?token=${TOKEN}`, pid: 4242 });
   const [{ cmd, args, options }] = h.calls;
   assert.equal(cmd, 'hermes');
@@ -70,16 +74,38 @@ test('READY WHEN THE SOCKET OPENS: the start answers the socket url, tied to the
   assert.deepEqual(spawned, [4242]);
 });
 
-test('A GATEWAY SERVING ANOTHER TOKEN IS REFUSED: its MCP servers would hold a wrong address', async (t) => {
-  const h = fakeHermes(t, { servesToken: 'not-the-preset' });
-  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl: h.fetchImpl,
-    WebSocketImpl: h.WebSocketImpl, intervalMs: 5 }), /serves a session token other than the one it was started with/);
+test('A GATEWAY THAT REFUSES OUR TOKEN IS NEVER READY, however its refusal ends: its MCP servers would hold a wrong address', async (t) => {
+  for (const refusal of ['error', 'close']) {
+    const h = fakeHermes(t, { accepts: 'not-the-preset', refusal, writes: 'serving\n' });
+    await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn,
+      WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 60, intervalMs: 5 }), (error) => {
+      assert.match(error.message, /did not serve within 60 ms: \/api\/ws on port 9341 did not open with the token .*; it last wrote: serving/, refusal);
+      assert.doesNotMatch(error.message, /token=/);
+      return true;
+    });
+    assert.ok(h.sockets.length > 1, `${refusal}: it was asked again until the deadline`);
+  }
+});
+
+test('A PROGRAM THAT TAKES ANY TOKEN IS REFUSED AT ONCE: it is not the gateway this launch started', async (t) => {
+  const h = fakeHermes(t, { anyToken: true });
+  const started = Date.now();
+  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, token: TOKEN, readyTimeoutMs: 20_000,
+    WebSocketImpl: h.WebSocketImpl, intervalMs: 5 }), /another program answers on port 9341: it opens \/api\/ws for any token/);
+  assert.ok(Date.now() - started < 5000, 'the deadline was not waited out');
+  // CONTROL: a real gateway is asked the same two questions, and every probe socket is closed.
+  const real = fakeHermes(t);
+  await startGateway({ port: PORT, ownerPid: 777, logDir: real.logDir, spawn: real.spawn, token: TOKEN, WebSocketImpl: real.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 });
+  assert.equal(real.sockets.length, 2);
+  assert.equal(real.sockets[0].token, TOKEN);
+  assert.notEqual(real.sockets[1].token, TOKEN);
+  assert.ok(real.sockets.every((socket) => socket.closed), 'a probe never lingers as a session');
 });
 
 test('A MINTED TOKEN is fresh per start and safe in a url', async (t) => {
   const h = fakeHermes(t);
-  const run = () => startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl: h.fetchImpl,
-    WebSocketImpl: h.WebSocketImpl, intervalMs: 5 });
+  const run = () => startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn,
+    WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 });
   const [a, b] = [await run(), await run()];
   assert.notEqual(a.token, b.token);
   assert.match(a.token, /^[A-Za-z0-9_-]{43}$/);
@@ -88,52 +114,39 @@ test('A MINTED TOKEN is fresh per start and safe in a url', async (t) => {
 test('A SLOW BOOT IS WAITED FOR: a gateway that serves after two minutes is ready; a set limit still refuses it', async (t) => {
   // Boots took 57.6-71.9 s in the field, and a first one can install hermes' TUI dependencies; a 60 s readiness
   // timer once failed every one of them (moved from comms' a-batch-keeps-waiting-for-slow-gateways). The clock is
-  // simulated: each index probe costs ten seconds of it.
+  // simulated: each probe costs ten seconds of it.
   let clock = 0;
   t.mock.method(Date, 'now', () => clock);
-  const slow = (h) => async (...args) => { clock += 10_000; return h.fetchImpl(...args); };
-  const h = fakeHermes(t, { serves: 130_000 });
-  const ready = await startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl: slow(h),
+  const slow = { serves: 130_000, onProbe: () => { clock += 10_000; } };
+  const h = fakeHermes(t, slow);
+  const ready = await startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn,
     WebSocketImpl: h.WebSocketImpl, intervalMs: 0 });
   assert.equal(ready.port, PORT);
   clock = 0;
-  const limited = fakeHermes(t, { serves: 130_000 });
+  const limited = fakeHermes(t, slow);
   await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: limited.logDir, spawn: limited.spawn,
-    fetchImpl: slow(limited), WebSocketImpl: limited.WebSocketImpl, readyTimeoutMs: 60_000, intervalMs: 0 }),
+    WebSocketImpl: limited.WebSocketImpl, readyTimeoutMs: 60_000, intervalMs: 0 }),
   /did not serve within 60000 ms/, 'CONTROL: the same boot under a 60 s limit');
 });
 
-test('A HELD INDEX REQUEST OR BODY ENDS AT THE DEADLINE, and a page that arrives after it is not ready', async (t) => {
+test('A SOCKET THAT NEVER ANSWERS ENDS AT THE DEADLINE, and one that opens after it is not ready', async (t) => {
   // Checked only between attempts, the deadline never fired while a probe was pending: a gateway that accepted the
-  // request and never answered held the launcher (review of da073ab, A3). These fakes ignore the abort signal, so only
-  // the race against the deadline's abort can end them; a real fetch would also abort.
-  for (const holds of ['request', 'body']) {
-    const h = fakeHermes(t);
-    let releasePage;
-    const held = new Promise((resolve) => { releasePage = () => resolve(page(TOKEN)); });
-    const fetchImpl = async () => (holds === 'request'
-      ? held.then((text) => ({ ok: true, text: async () => text }))
-      : { ok: true, text: () => held });
-    const started = Date.now();
-    await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl, token: TOKEN,
-      WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 50, intervalMs: 5 }), /did not serve within 50 ms/, holds);
-    assert.ok(Date.now() - started < 5000, `${holds}: ended near its deadline`);
-    releasePage(); // the late page lands on a start that already refused, and changes nothing
-  }
-});
-
-test('AN INDEX WITHOUT A SOCKET IS NOT READY: the start waits to its deadline and says so', async (t) => {
-  const h = fakeHermes(t, { socket: false });
-  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl: h.fetchImpl,
-    WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 60, intervalMs: 5 }), /did not serve within 60 ms: .*refused \/api\/ws/);
+  // request and never answered held the launcher (review of da073ab, A3).
+  const h = fakeHermes(t, { holds: true });
+  const started = Date.now();
+  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, token: TOKEN,
+    WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 50, intervalMs: 5 }), /did not serve within 50 ms/);
+  assert.ok(Date.now() - started < 4000, "ended near its deadline, before the probe's own limit");
+  h.sockets[0].say('open'); // the late answer lands on a start that already refused, and changes nothing
+  assert.equal(h.sockets[0].closed, true, 'and its socket is closed, so it never lingers as a session');
 });
 
 test('AN EXIT BEFORE SERVING refuses at once with its last line, and its token never leaves', async (t) => {
   const h = fakeHermes(t, { serves: false, exitWith: 1, writes: 'starting on token=s3cret\nOSError: [Errno 98] address in use token=s3cret\n' });
   const started = Date.now();
   const spawned = [];
-  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl: h.fetchImpl,
-    onSpawn: (pid) => spawned.push(pid), WebSocketImpl: h.WebSocketImpl, intervalMs: 5 }), (error) => {
+  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn,
+    onSpawn: (pid) => spawned.push(pid), WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 }), (error) => {
     assert.match(error.message, /exited before it served: exit 1; it last wrote: OSError: \[Errno 98\] address in use token=<redacted>/);
     assert.doesNotMatch(error.message, /s3cret/);
     return true;
@@ -146,15 +159,15 @@ test("A PREVIOUS BOOT'S FAILURE does not end this one: the log is started fresh"
   // An appended log let a prior failure's signature end a fixed relaunch at once (comms #237).
   const h = fakeHermes(t, { serves: 30 });
   fs.writeFileSync(path.join(h.logDir, `hermes-gateway-${PORT}.log`), 'Installing TUI dependencies...\nnpm error Missing script: "build"\n');
-  const ready = await startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl: h.fetchImpl,
-    WebSocketImpl: h.WebSocketImpl, intervalMs: 5 });
+  const ready = await startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn,
+    WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 });
   assert.equal(ready.port, PORT);
 });
 
 test('THE KNOWN BOOT FAILURE refuses at once, before the deadline', async (t) => {
   const h = fakeHermes(t, { serves: false, writes: 'Installing TUI dependencies...\nnpm error Missing script: "build"\n' });
-  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, fetchImpl: h.fetchImpl,
-    WebSocketImpl: h.WebSocketImpl, intervalMs: 5 }), /TUI dependency build failed/);
+  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn,
+    WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 }), /TUI dependency build failed/);
   assert.equal(bootFailure('dashboard listening on 127.0.0.1:9341'), '', 'CONTROL: an ordinary boot line is no failure');
 });
 
