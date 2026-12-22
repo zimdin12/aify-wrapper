@@ -87,6 +87,15 @@ test('A GATEWAY THAT REFUSES OUR TOKEN IS NEVER READY, however its refusal ends:
   }
 });
 
+test('A LONG WAIT SAYS ONCE WHAT IT WAITS FOR, without the token', async (t) => {
+  const h = fakeHermes(t, { accepts: 'not-the-preset', writes: 'serving on ?token=s3cret\n' }), notes = [];
+  await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn, token: TOKEN, WebSocketImpl: h.WebSocketImpl,
+    readyTimeoutMs: 1500, intervalMs: 1, note: (line) => notes.push(line) }), /did not serve/);
+  assert.ok(h.sockets.length > 25, `control: only ${h.sockets.length} attempts were made`);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /still waiting for the hermes gateway on port 9341, .*\/api\/ws on port 9341 did not open with the token this gateway was started with; it last wrote: serving on \?token=<redacted>/);
+});
+
 test('A PROGRAM THAT TAKES ANY TOKEN IS REFUSED AT ONCE: it is not the gateway this launch started', async (t) => {
   const h = fakeHermes(t, { anyToken: true });
   const started = Date.now();
@@ -118,10 +127,11 @@ test('A SLOW BOOT IS WAITED FOR: a gateway that serves after two minutes is read
   let clock = 0;
   t.mock.method(Date, 'now', () => clock);
   const slow = { serves: 130_000, onProbe: () => { clock += 10_000; } };
-  const h = fakeHermes(t, slow);
+  const h = fakeHermes(t, slow), notes = [];
   const ready = await startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, spawn: h.spawn,
-    WebSocketImpl: h.WebSocketImpl, intervalMs: 0 });
+    WebSocketImpl: h.WebSocketImpl, note: (line) => notes.push(line), intervalMs: 0 });
   assert.equal(ready.port, PORT);
+  assert.deepEqual(notes, [], 'a gateway that needs a few attempts says nothing');
   clock = 0;
   const limited = fakeHermes(t, slow);
   await assert.rejects(startGateway({ port: PORT, ownerPid: 777, logDir: limited.logDir, spawn: limited.spawn,
