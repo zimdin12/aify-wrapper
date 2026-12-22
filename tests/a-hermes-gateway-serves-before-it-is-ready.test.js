@@ -51,18 +51,23 @@ function fakeHermes(t, { serves = 0, accepts = null, anyToken = false, refusal =
   return { logDir, calls, sockets, spawn, WebSocketImpl };
 }
 
-test('READY WHEN THE SOCKET OPENS: the start answers the socket url, tied to the agent and not to this process', async (t) => {
+for (const platform of ['linux', 'win32']) test(`READY WHEN THE SOCKET OPENS (${platform}): the start answers the socket url, tied to the agent and not to this process`, async (t) => {
   const h = fakeHermes(t, { serves: 30 });
   const spawned = [];
   // The agent's aify-env binding rides through whole, with no allowlist: hermes' plugins in the gateway post its
   // turns to aify-env with it (moved from comms' agent-state-event test, G5).
   const binding = { AIFY_ENV_URL: 'http://127.0.0.1:9', AIFY_ENV_INSTANCE: 'test', AIFY_LIFETIME: 'L', AIFY_AGENT_ID: 'pc-other-agent' };
   const ready = await startGateway({ port: PORT, ownerPid: 777, logDir: h.logDir, env: { PATH: 'x', HERMES_PARENT_NONCE: 'inherited', ...binding },
-    token: TOKEN, onSpawn: (pid) => spawned.push(pid), spawn: h.spawn, WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 });
+    platform, token: TOKEN, onSpawn: (pid) => spawned.push(pid), spawn: h.spawn, WebSocketImpl: h.WebSocketImpl, readyTimeoutMs: 10_000, intervalMs: 5 });
   assert.deepEqual(ready, { port: PORT, token: TOKEN, wsUrl: `ws://127.0.0.1:${PORT}/api/ws?token=${TOKEN}`, pid: 4242 });
   const [{ cmd, args, options }] = h.calls;
-  assert.equal(cmd, 'hermes');
-  assert.deepEqual(args, ['dashboard', '--port', String(PORT), '--host', '127.0.0.1', '--no-open', '--skip-build']);
+  const gateway = ['hermes', 'dashboard', '--port', String(PORT), '--host', '127.0.0.1', '--no-open', '--skip-build'];
+  if (platform === 'linux') assert.deepEqual([cmd, ...args], gateway);
+  else {
+    // aify-env and its doctor know a gateway by `hermes`, `dashboard` and the port in its command line.
+    assert.deepEqual([cmd, path.basename(args[0]), ...args.slice(1)], [process.execPath, 'aify-hidden-console.mjs', ...gateway]);
+    assert.ok(fs.existsSync(args[0]), 'the keeper is where the start says');
+  }
   assert.equal(options.detached, true, 'an aify-env restart must not end it');
   assert.equal(options.env.HERMES_PARENT_PID, '777', "hermes' watchdog ends it with its agent");
   assert.equal(options.env.HERMES_PARENT_NONCE, '', 'an inherited nonce describes some other parent');

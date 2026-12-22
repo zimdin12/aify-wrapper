@@ -41,7 +41,7 @@ function aifyEnvProgram() {
 /** npm's global root; asked of npm only when not given. */
 function npmRoot() {
   if (args.npmRoot) return args.npmRoot;
-  const run = spawnSync("npm", ["root", "-g"], { encoding: "utf8", shell: process.platform === "win32", timeout: 60_000 });
+  const run = spawnSync("npm", ["root", "-g"], { encoding: "utf8", shell: process.platform === "win32", timeout: 60_000, windowsHide: true });
   return run.status === 0 ? run.stdout.trim() : "";
 }
 
