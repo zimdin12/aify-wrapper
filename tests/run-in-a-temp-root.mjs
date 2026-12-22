@@ -107,7 +107,7 @@ Object.assign(sealed, {
 });
 for (const dir of [sealed.LOCALAPPDATA, sealed.APPDATA]) fs.mkdirSync(dir, { recursive: true });
 const overrides = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CODEX_SESSIONS_DIR', 'AIFY_SERVICE_REGISTRY',
-  'AIFY_AGENT_DEFINITIONS_DIR', 'AIFY_AGENT_LEASE_DIR', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME'];
+  'AIFY_AGENT_DEFINITIONS_DIR', 'AIFY_AGENT_LEASE_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME'];
 // IN EVERY SPELLING. Windows reads environment names without regard to case, so an inherited `claude_config_dir` is the
 // child's CLAUDE_CONFIG_DIR, and a child handed `userprofile` beside `USERPROFILE` may read either.
 const dropped = new Set([...overrides, ...Object.keys(sealed)].map((name) => name.toUpperCase()));

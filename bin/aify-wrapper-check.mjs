@@ -3,11 +3,14 @@
 //
 //   aify-wrapper-check              human-readable
 //   aify-wrapper-check --json       {ok, summary, current, stale, unknown}, plus errors when it refuses
-//   aify-wrapper-check --strict     exit 1 for stale, unknown or refused launcher judgments
-//   aify-wrapper-check --dest <dir> --registry <path> --pending <path>
+//   aify-wrapper-check --strict     exit 1 for stale, unknown or refused launcher judgments, or a failed stack command
+//   aify-wrapper-check --dest <dir> --registry <path> --pending <path> --stack <dir>
 //
 // It also says whether an install left a hermes config change PENDING (lib/hermes-pending-config.mjs), which the
 // first hermes start that finds no hermes running applies: `hermesConfigPending` under --json, null when none is.
+//
+// And whether the stack's own Node and commands still start as `aify-env install` left them (lib/stack-install.mjs):
+// `stackCommands` under --json, null when there is no record.
 //
 // IT READS. Every launcher is judged from its text and none is executed. A launcher does not know
 // `--check` unless it was built with the contract, so asking one about itself would forward the flag to
@@ -25,6 +28,7 @@ import { PendingHermesConfig, pendingMarkerPath } from "../lib/hermes-pending-co
 import { parseRegistry, fingerprint } from "../lib/registry.mjs";
 import { stalenessOf } from "../lib/staleness.mjs";
 import { LauncherProvenanceReader } from "../lib/launcher-provenance.mjs";
+import { readStackRecord, stackProblems, stackRoot } from "../lib/stack-install.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -35,6 +39,7 @@ const flag = (name, fallback) => {
 const DEST = flag("--dest", join(homedir(), ".local", "bin"));
 const REGISTRY = flag("--registry", join(homedir(), ".aify", "services.json"));
 const PENDING = flag("--pending", pendingMarkerPath(homedir()));
+const STACK = flag("--stack", stackRoot({ home: homedir() }));
 const asJson = args.includes("--json");
 const strict = args.includes("--strict");
 
@@ -50,12 +55,24 @@ function refusal(summary, errors = []) {
 
 /** `<something>-aify`, which is the shape every launcher this package installs has. */
 const LAUNCHER = /-aify(\.[a-z0-9]+)?$/i;
+/** This package's own commands. `herdr-aify` has the launcher's shape and is not one. */
+const COMMANDS = Object.keys(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).bin);
+
+/** What the record says about the stack's own commands, or null when the stack is not installed that way. */
+function judgeStack() {
+  const read = readStackRecord(STACK);
+  if (read.state === "none") return null;
+  const problems = read.state === "refused"
+    ? [{ name: "stack.json", file: read.file, detail: `${read.file} is refused: ${read.problem}`, remedy: "run the install again: aify-env install" }]
+    : stackProblems(read.record);
+  return { ok: problems.length === 0, problems };
+}
 
 function judge() {
   let launchers = [];
   try {
     launchers = readdirSync(DEST)
-      .filter((name) => LAUNCHER.test(name))
+      .filter((name) => LAUNCHER.test(name) && !COMMANDS.includes(name))
       // Windows shims are a couple of lines of batch that call the real launcher; they carry no
       // fingerprint and are not the thing being judged.
       .filter((name) => !/\.(cmd|ps1)$/i.test(name))
@@ -101,6 +118,12 @@ const pending = new PendingHermesConfig({ marker: PENDING }).read();
 report.hermesConfigPending = pending.state === "none" ? null
   : pending.state === "pending" ? { recordedAt: pending.recordedAt, registry: pending.registry, target: pending.target } : { problem: pending.problem };
 
+report.stackCommands = judgeStack();
+if (report.stackCommands?.ok === false) {
+  report.ok = false;
+  report.summary += `; stack commands: ${report.stackCommands.problems.length} failed`;
+}
+
 if (asJson) {
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 } else if (!refused) {
@@ -112,6 +135,10 @@ if (asJson) {
     process.stdout.write(`  ??    ${row.name}  ${row.reasons.filter(reason => reason.state === "unknown").map(reasonText).join("; ")}\n`);
   }
   process.stdout.write(`\n${report.summary}\n`);
+}
+if (!asJson && report.stackCommands) {
+  for (const { name, detail, remedy } of report.stackCommands.problems) process.stdout.write(`  FAIL  ${name}  ${detail}; ${remedy}\n`);
+  if (report.stackCommands.ok) process.stdout.write("  ok    the stack's own Node and commands\n");
 }
 if (!asJson && pending.state === "pending") {
   process.stdout.write(`hermes config pending since ${pending.recordedAt} for ${pending.target}: the first hermes start of that config that finds no hermes running applies it\n`);

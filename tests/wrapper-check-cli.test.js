@@ -101,6 +101,35 @@ test("--strict exits 1 on a stale launcher, and 0 when everything is current", (
   }
 });
 
+test("a stack record that is refused fails a host whose launchers are all current", () => {
+  const w = workspace();
+  try {
+    install(w, registryFor({ "aify-comms": { endpoint: NOWHERE, mcp: [] } }));
+    const stack = path.join(w.dir, "stack");
+    fs.mkdirSync(stack);
+    fs.writeFileSync(path.join(stack, "stack.json"), "{");
+    const res = runCheck(w, ["--strict", "--stack", stack]);
+    assert.equal(res.status, 1);
+    const report = JSON.parse(res.stdout);
+    assert.deepEqual([report.ok, report.current.map((r) => r.name)], [false, ["claude-aify"]]);
+    assert.match(report.summary, /1 current; stack commands: 1 failed/);
+  } finally {
+    w.cleanup();
+  }
+});
+
+test("this package's own command herdr-aify is not judged as a launcher", () => {
+  const w = workspace();
+  try {
+    install(w, registryFor({ "aify-comms": { endpoint: NOWHERE, mcp: [] } }));
+    fs.writeFileSync(path.join(w.dest, "herdr-aify"), "#!/bin/sh\n");
+    const report = JSON.parse(runCheck(w).stdout);
+    assert.deepEqual([report.ok, report.unknown], [true, []], report.summary);
+  } finally {
+    w.cleanup();
+  }
+});
+
 test("IT DOES NOT EXECUTE THE LAUNCHER", () => {
   // The property worth a test of its own. A pre-contract wrapper forwards --check to the runtime, so a
   // checker that asks instead of reads starts an agent.

@@ -1,7 +1,7 @@
 # Launcher staleness
 
 `aify-wrapper-check` reads launcher files; it never executes or sources them. `--strict` exits1 for
-stale, unknown or refused judgments, including missing provenance. Without `--strict`, the report's
+stale, unknown or refused judgments, including missing provenance, and for a failed stack command. Without `--strict`, the report's
 `ok` carries that verdict and the diagnostic command preserves its existing exit behavior.
 
 ## Provenance
@@ -43,6 +43,12 @@ when code provenance is also unavailable.
 `hermesConfigPending` keeps its existing name/meaning/shape: null, pending
 `{recordedAt, registry, target}`, or unreadable `{problem}`. This is the documented dashboard-facing
 contract. Neither current nor unknown is a per-launch MCP/capability guarantee.
+
+`stackCommands` says whether the stack's own Node and commands still start as they were installed: null when
+there is no record, else `{ok, problems}`, each problem `{name, file, detail, remedy}` with `file` null when PATH
+finds nothing. The record and the reasons to fail are in aify-env's `docs/STACK-INSTALL-v1.md`. A failed or
+refused record makes `ok` false and is counted in `summary`. This package's own commands are not launchers, so
+`herdr-aify` is not judged as one.
 
 The pure `stalenessOf` library keeps its legacy registry-only input contract when no provenance map
 is supplied. The command supplies provenance for every launcher; a missing entry in an explicitly

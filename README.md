@@ -603,7 +603,7 @@ INERT for a day because of it. `npm link` in this checkout, or reinstall the pac
 ```bash
 aify-wrapper-check            # registry and owning-template provenance, without starting anything
 aify-wrapper-check --json
-aify-wrapper-check --strict   # exit 1 when anything is stale, unknown or refused
+aify-wrapper-check --strict   # exit 1 when anything is stale, unknown or refused, or a stack command failed
 ```
 
 **It reads. It never runs a launcher.** A wrapper built before the harness contract does not know
@@ -619,7 +619,11 @@ launchers is not "fine"; nothing was verified. See the [staleness contract](docs
 for generated metadata, owning-package selection, strict exits and the unchanged `hermesConfigPending`
 interface. Current is not a per-launch capability guarantee.
 
-The remedy is **reinstall**, never restart. Relaunching an agent runs the same launcher text again, so
+When aify-env installed the stack's own Node and commands (its `docs/STACK-INSTALL-v1.md`), the check also says which of
+them would not start as installed: a changed or missing file, a command PATH does not find, or another file PATH finds first,
+such as one in a version manager's folder. Each line names the step that repairs it.
+
+The remedy for a launcher is **reinstall**, never restart. Relaunching an agent runs the same launcher text again, so
 nothing about the launcher changes until the file does.
 
 ## Known issues
