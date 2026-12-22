@@ -652,3 +652,7 @@ nothing about the launcher changes until the file does.
   change. Nothing is lost: the change stays recorded, and the next hermes start of the same config that finds no hermes
   running applies it. Until then `aify-wrapper-check` prints `hermes config pending since ...`, and under `--json`
   `hermesConfigPending` is not null.
+- **With no Node on `PATH`, or one older than 18, a Codex agent's turns start without what the services add to them,** such as the
+  dashboard's note about the project. Codex runs its hooks in the thread's shell, which can be PowerShell, so their
+  text says plain `node` and cannot name the Node that aify-env's install keeps. Nothing says so when it
+  happens. Claude's hooks do not have this limit: they name that Node in full.
