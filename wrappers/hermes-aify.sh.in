@@ -764,14 +764,6 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ] && [ ${#HERMES_ARGS[@]} -eq 0 ] && [ "$HERMES_
     exit 1
   fi
   echo "[hermes-aify] managed gateway host ready on port ${_hermes_host_port:-unknown}" >&2
-  # Resolve the agent's REAL native hermes session id from the agent-keyed marker
-  # `aify-hermes-session-<agentId>` (written by the bridge on register/bind via
-  # hermes-endpoint.js writeSessionIdMarker). If present we resume that SAME real
-  # session — a continuous transcript, symmetric with claude's UUID / codex's
-  # thread id. If absent (first launch), we start a FRESH session: hermes assigns
-  # a new real id and the bridge captures+stores it on register. The synthetic
-  # `aify-<agentId>` resume key is gone (no more pre-seed/rename dance).
-  HERMES_RESUME_REAL_ID="$(node -e 'import("'"$AIFY_HERMES_STDIO_DIR"'/hermes-endpoint.js").then(m=>process.stdout.write(m.readSessionIdMarker(process.argv[1])||"")).catch(()=>{})' "$HERMES_AIFY_AGENT_ID" 2>/dev/null || true)"
   # (3) Background delivery loop — detached, survives the exec below. Capture
   # its PID so kill-prior can EXCLUDE it (self-reap race) and so we can report
   # which loop we are health-gating on. ITS OUTPUT IS KEPT, one file per agent beside its markers and
@@ -838,31 +830,17 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ] && [ ${#HERMES_ARGS[@]} -eq 0 ] && [ "$HERMES_
   if [ -n "$AIFY_HERMES_TUI_DIR" ] && [ -f "$AIFY_HERMES_TUI_DIR/dist/entry.js" ]; then
     export HERMES_TUI_DIR="$AIFY_HERMES_TUI_DIR"
   fi
-  # SESSION CONVERGENCE (FIX C, 2026-06-03): the agent-keyed marker can be DAYS
-  # stale, so resuming it blindly makes the VISIBLE TUI view a dead/old session
-  # while the agent's real work lands in a gateway-host session the TUI never views
-  # (the three-id desync: marker != active-session-file != live gateway session).
-  # Now that the gateway is up + its URL exported, ask the gateway for GROUND TRUTH
-  # (`session.active_list`): prefer the marker id IF it is a live row, else the
-  # gateway's most-recent live session. resolve-session PERSISTS the resolved id to
-  # the marker AND seeds the per-agent active-session file, so:
-  #   visible-TUI resume == delivery-loop target == marker == active-session file.
-  # Only runs when the operator did NOT pass an explicit `--resume` (that wins).
-  # Best-effort + bounded; an empty result (no live session yet) falls through to
-  # the marker / fresh-session paths below exactly as before — never blocks launch.
+  # WHICH SESSION THE TUI RESUMES IS resolve-session's ANSWER ALONE (comms' hermes-active-session.mjs). It reads the
+  # agent's saved session id and looks it up in the gateway's stored and live sessions, else takes the most recent live
+  # one. It writes the id it found to the saved id and to the active-session file, so the TUI, the delivery loop and the
+  # bridge agree. An EMPTY answer means a fresh session: it also clears a saved id the gateway no longer has, and an id
+  # kept here from before that answer would resume the dead one. Best-effort: a failed call starts fresh.
+  # An explicit operator `--resume <id>` wins and is not asked about here.
+  HERMES_RESUME_REAL_ID=""
   if [ "$HERMES_EXPLICIT_SESSION_HANDLE" != "true" ]; then
-    HERMES_RESOLVED_SESSION_ID="$(node "$AIFY_HERMES_MANAGED_HOST_JS" resolve-session "$HERMES_AIFY_AGENT_ID" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
-    if [ -n "$HERMES_RESOLVED_SESSION_ID" ]; then
-      HERMES_RESUME_REAL_ID="$HERMES_RESOLVED_SESSION_ID"
-      echo "[hermes-aify] session convergence: agent '$HERMES_AIFY_AGENT_ID' resumes live gateway session '$HERMES_RESUME_REAL_ID' (active_list ground truth)." >&2
-    fi
+    HERMES_RESUME_REAL_ID="$(node "$AIFY_HERMES_MANAGED_HOST_JS" resolve-session "$HERMES_AIFY_AGENT_ID" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
   fi
-  # Resume target precedence: (a) an EXPLICIT operator `--resume <id>` handle wins
-  # (the operator asked for that specific session); (b) else the agent's REAL native
-  # session id resolved above — the live gateway session when one exists (FIX C),
-  # else the marker (continuous transcript); (c) else a FRESH session with NO
-  # `--resume` so hermes assigns a new real id (the bridge captures+stores it on
-  # register). `--resume` MUST precede the operator's passthrough flags.
+  # `--resume` MUST precede the operator's passthrough flags.
   if [ "$HERMES_EXPLICIT_SESSION_HANDLE" = "true" ] && [ -n "$HERMES_SESSION_HANDLE" ]; then
     # EXPLICIT-RESUME AUTHORITY (BUG 2, 2026-06-03): the operator passed
     # `--resume <id>` — <id> is AUTHORITATIVE for the REGISTERED handle, not just
