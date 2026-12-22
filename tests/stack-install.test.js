@@ -72,35 +72,20 @@ test("no record is not a fault, and a record nobody can read is not 'no record'"
   assert.equal(readStackRecord(s.root).state, "refused");
 });
 
-const REFUSED = {
-  "text that is not JSON": ["{", /not valid JSON/],
-  "null": ["null", /version is undefined/],
-  "a newer version": [(r) => ({ ...r, version: 2 }), /version is 2/],
-  "an unknown key": [(r) => ({ ...r, extra: 1 }), /unknown key "extra"/],
-  "a missing key": [({ npmPrefix, ...rest }) => rest, /record\.npmPrefix/],
-  "a relative Node path": [(r) => ({ ...r, node: { ...r.node, path: "node" } }), /node\.path/],
-  "a hash that is not one": [(r) => ({ ...r, paths: { sha256: "ABC" } }), /paths\.sha256/],
-  "no commands": [(r) => ({ ...r, commands: {} }), /record\.commands/],
-  "a command name with a path in it": [(r) => ({ ...r, commands: { "../x": r.commands["aify-env"] } }), /not a command name/],
-  "an unknown type": [(r) => ({ ...r, commands: { "aify-env": { ...r.commands["aify-env"], type: "python" } } }), /aify-env\.type/],
-  "a command with no recorded file": [(r) => ({ ...r, commands: { "aify-env": { ...r.commands["aify-env"], files: {} } } }), /aify-env\.files/],
-  "a file that is not the command's": [(r) => ({ ...r, commands: { "aify-env": { ...r.commands["aify-env"],
-    files: { ...r.commands["aify-env"].files, "aify-env.ps1": sha("x") } } } }), /unknown key "aify-env\.ps1"/],
-};
-for (const [what, [change, reason]] of Object.entries(REFUSED)) {
-  test(`a record with ${what} is refused, and says why`, (t) => {
-    const s = installed(t);
-    s.save(typeof change === "string" ? change : change(s.record));
-    const read = readStackRecord(s.root);
-    assert.equal(read.state, "refused");
-    assert.match(read.problem, reason);
+// Env's own file, copied: every repository that reads the record tests its reader against it.
+const EXAMPLES = fs.readFileSync(new URL("./fixtures/stack-install-v1-examples.json", import.meta.url), "utf8");
+for (const { name, platform, text, verdict } of JSON.parse(EXAMPLES)) {
+  test(`Env's example record, ${name} (${platform}): ${verdict}`, () => {
+    const read = readStackRecord("/root", { platform: platform === "win32" ? "win32" : "linux", io: { readFileSync: () => text } });
+    assert.equal(read.state, verdict, read.problem);
+    if (verdict === "refused") assert.ok(read.problem, "a refusal says why");
+    else assert.deepEqual(read.record, JSON.parse(text));
   });
 }
 
-test("npmPrefix may be null, as it is for linked checkouts", (t) => {
-  const s = installed(t);
-  s.save({ ...s.record, npmPrefix: null });
-  assert.equal(readStackRecord(s.root).state, "read");
+const SHARED = process.env.AIFY_ENV_REPO && path.join(process.env.AIFY_ENV_REPO, "docs", "stack-install-v1-examples.json");
+test("the copied examples are Env's own", { skip: !SHARED ? "AIFY_ENV_REPO is not set" : !fs.existsSync(SHARED) && "that Env checkout has no examples yet" }, () => {
+  assert.deepEqual(JSON.parse(EXAMPLES), JSON.parse(fs.readFileSync(SHARED, "utf8")));
 });
 
 const FAULTS = {
