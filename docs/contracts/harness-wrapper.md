@@ -107,6 +107,19 @@ rows `{ name, state, detail }`, with `state` one of `re-rendered`, `stale` and `
 compatible. Existing public `registry-cli.mjs` verbs are not private just because this installer's path uses fewer
 of them; comms' pinned installer also consumes fragments/fingerprint.
 
+## The Node an agent's session runs aify on
+
+A launcher beside aify-env's `aify-commands.paths` takes the `node` named there at each start and exports it as
+`AIFY_NODE`, a native path. The launcher's own calls and its helpers run on it, Claude's hooks name it in full, and the
+Hermes plugins read the variable. `PATH` is not changed for it, so the agent's own `node` is still the user's. The one
+exception is older than this: hermes-aify puts a Node 22 or later first on `PATH` when the active one is older, because
+Hermes' terminal client needs it, and it now takes this Node before it looks through nvm's.
+
+A program that runs in a session and starts aify code uses `AIFY_NODE` when it is set, else `node`. Codex's hooks still
+say `node`: Codex runs them in the thread's shell, which can be PowerShell, and no one text for the variable works in
+both. A recorded Node that is gone stops the launch with exit 78. Without the file, `AIFY_NODE` is unset and `node` comes
+from `PATH`.
+
 Connect's `--report-file` always carries `pending: [{name, reason}]`, or `[]` when none; `name` is the MCP identity, not an artifact id, and pending rows do not change `result`.
 
 Template/registry provenance and strict stale/unknown behavior are specified by

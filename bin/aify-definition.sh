@@ -31,6 +31,7 @@ aify_read_definition() {
   # The reader's status is said with its refusal, so one that died without a word is told from one that refused.
   if [ -f "$_reader" ]; then _status=0; _out="$(node "$_reader" "$_id" "$_harness" $_managed)" || _status=$?; fi
   if [ "$_status" != 0 ]; then
+    if [ -n "$_status" ] && command -v aify_node_is_the_reason >/dev/null && aify_node_is_the_reason; then exit "$HARNESS_EXIT_CONFIG"; fi
     echo "[${0##*/}] the definition of '$_id' cannot be used (${_status:+the reader exited $_status, }above), so nothing was started." >&2
     echo "              Fix the file or the install, or start with --aify-ignore-definition to launch without it." >&2
     exit "$HARNESS_EXIT_CONFIG"

@@ -99,6 +99,9 @@ test("hermes gets a Node >= 22: the one on PATH, else HERMES_NODE, else nvm's ne
   assert.equal(scanned.status, 0, scanned.stderr);
   assert.equal(scanned.stdout.trim(), `${shellPath(path.join(nvm, "versions", "node", "v24.0.1", "bin"))}|${shellPath(path.join(nvm, "versions", "node", "v24.0.1", "bin", "node"))}`);
   assert.equal(pick({ HERMES_NODE: `${pinned}/node` }).stdout.trim(), `${pinned}|${pinned}/node`, "an explicit HERMES_NODE >= 22 wins");
+  // AIFY_NODE is native; in Git Bash's PATH `C:/...` would be two entries.
+  const [own, entry] = spawnSync("bash", ["-c", 'if command -v cygpath >/dev/null; then cygpath -m "$1"; cygpath -u "$(cygpath -m "$1")"; else printf "%s\\n%s\\n" "$1" "$1"; fi', "_", pinned], { encoding: "utf8" }).stdout.trim().split("\n");
+  assert.equal(pick({ AIFY_NODE: `${own}/node` }).stdout.trim(), `${entry}|${own}/node`, "without one, the Node aify-env's install recorded, before nvm's");
   const current = fakeNode(path.join(root, "current"), "v23.0.0");
   const fine = bash(`. "${NODE22}"; aify_ensure_node_ge_22; printf "%s\\n" "\${PATH%%:*}"`, { PATH: `${current}:${process.env.PATH}`, NVM_DIR: shellPath(nvm) });
   assert.equal(fine.stdout.trim(), current, "a node >= 22 already on PATH is left first");

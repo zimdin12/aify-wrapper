@@ -37,6 +37,12 @@ if command -v cygpath >/dev/null 2>&1; then
   case "$_aify_converted" in *$'\n'?*) AIFY_BRIDGE_DIR_FWD="${_aify_converted#*$'\n'}" ;; esac
 fi
 
+# THE STACK'S OWN NODE, when an install of aify-env recorded one beside this launcher (bin/aify-node.sh).
+if [ -r "$AIFY_WRAPPER_DIR_FWD/bin/aify-node.sh" ]; then
+  . "$AIFY_WRAPPER_DIR_FWD/bin/aify-node.sh"
+  aify_stack_node "${BASH_SOURCE[0]}" || exit 78
+fi
+
 # ONE LIVE INSTANCE PER AGENT (bin/aify-lease.sh, lib/agent-lease.mjs). Sourced first so every exit path,
 # traps included, can call the release; a wrapper directory without the helper gets no-op stubs.
 AIFY_LEASE_SH="@@WRAPPER_DIR@@/bin/aify-lease.sh"
@@ -628,7 +634,7 @@ aify_hermes_warm_bridge() {
   elif command -v gtimeout >/dev/null 2>&1; then
     _warm_to="gtimeout 25"
   fi
-  $_warm_to env -u AIFY_AGENT_ID -u AIFY_HERMES_GATEWAY_URL node --input-type=module -e "$_warm" >/dev/null 2>&1 || true
+  $_warm_to env -u AIFY_AGENT_ID -u AIFY_HERMES_GATEWAY_URL "${AIFY_NODE:-node}" --input-type=module -e "$_warm" >/dev/null 2>&1 || true
 }
 
 # Kill this agent's prior delivery loop before launching, so a relaunch never leaves two loops claiming the same
@@ -776,7 +782,7 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ] && [ ${#HERMES_ARGS[@]} -eq 0 ] && [ "$HERMES_
   # (0.9.10 review). The TUI and its aify-comms MCP server read the same two variables.
   export AIFY_HERMES_GATEWAY_URL="$HERMES_TUI_WS_URL"
   export AIFY_HERMES_GATEWAY_TOKEN="$(printf '%s' "$HERMES_TUI_WS_URL" | sed -E 's/.*[?&]token=([^&]+).*/\1/;t;s/.*//')"
-  nohup node "$AIFY_HERMES_MANAGED_HOST_JS" run "$HERMES_AIFY_AGENT_ID" >"${TMPDIR:-/tmp}/aify-hermes-loop-$HERMES_AIFY_AGENT_ID.log" 2>&1 &
+  nohup "${AIFY_NODE:-node}" "$AIFY_HERMES_MANAGED_HOST_JS" run "$HERMES_AIFY_AGENT_ID" >"${TMPDIR:-/tmp}/aify-hermes-loop-$HERMES_AIFY_AGENT_ID.log" 2>&1 &
   HERMES_LOOP_PID="$!"
   disown 2>/dev/null || true
   aify_lease_attach "$HERMES_LOOP_PID" delivery-loop

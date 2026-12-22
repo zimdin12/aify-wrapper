@@ -3,7 +3,7 @@
 aify_model_selection_hooks() {
   local AIFY_WRAPPER_DIR_FWD="$2" hook
   [ -n "$1" ] && [ -f "$AIFY_WRAPPER_DIR_FWD/bin/aify-model-selection.mjs" ] || return 0
-  hook="$(printf '{ "type": "command", "command": "node \\"%s/bin/aify-model-selection.mjs\\" hook", "timeout": 5 }' "$AIFY_WRAPPER_DIR_FWD")"
+  hook="$(printf '{ "type": "command", "command": "%s \\"%s/bin/aify-model-selection.mjs\\" hook", "timeout": 5 }' "${AIFY_HOOK_NODE:-node}" "$AIFY_WRAPPER_DIR_FWD")"
   AIFY_MODEL_HOOK=", $hook"
   AIFY_MODEL_EVENTS=", \"PostModelSwitch\": [ { \"hooks\": [ $hook ] } ], \"SessionEnd\": [ { \"hooks\": [ $hook ] } ]"
 }

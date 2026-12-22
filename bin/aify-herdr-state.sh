@@ -21,6 +21,7 @@
 
 cat >/dev/null 2>&1 || true
 
+[ -z "${AIFY_NODE:-}" ] || node() { "$AIFY_NODE" "$@"; } # the launcher's Node (aify-node.sh)
 state="${1:-}"
 case "$state" in
   working|idle|blocked) ;;

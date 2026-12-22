@@ -29,7 +29,7 @@ import subprocess
 
 _RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "aify-turn-start.mjs")
 _GUARD_S = 15  # covers node start-up on a loaded host; the runner bounds its own work at 1.5 s
-_NODE = None  # node on PATH, looked up at each turn when unset
+_NODE = None  # the launcher's AIFY_NODE, else node on PATH, looked up at each turn when unset
 # Sessions hermes compressed since their last turn. Hermes has no hook that injects at a compression, but its
 # post_auxiliary_call observer sees the compression call (aux_task "compression"), so the next turn says "compact".
 # Hermes ROTATES the session at a compression (agent/conversation_compression.py mints a new id, 2026-10-26): the
@@ -75,7 +75,7 @@ def _context(**kwargs):
         run = {"input": request, "capture_output": True, "text": True, "encoding": "utf-8", "timeout": _GUARD_S}
         if os.name == "nt":
             run["creationflags"] = subprocess.CREATE_NO_WINDOW
-        printed = subprocess.run([_NODE or shutil.which("node"), _RUNNER], check=False, **run).stdout
+        printed = subprocess.run([_NODE or os.environ.get("AIFY_NODE") or shutil.which("node"), _RUNNER], check=False, **run).stdout
         return {"context": json.loads(printed)["hookSpecificOutput"]["additionalContext"]}
     except Exception:
         return None

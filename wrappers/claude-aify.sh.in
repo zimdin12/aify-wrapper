@@ -52,6 +52,12 @@ if command -v cygpath >/dev/null 2>&1; then
   case "$_aify_converted" in *$'\n'?*) AIFY_BRIDGE_DIR_FWD="${_aify_converted#*$'\n'}" ;; esac
 fi
 
+# THE STACK'S OWN NODE, when an install of aify-env recorded one beside this launcher (bin/aify-node.sh).
+if [ -r "$AIFY_WRAPPER_DIR_FWD/bin/aify-node.sh" ]; then
+  . "$AIFY_WRAPPER_DIR_FWD/bin/aify-node.sh"
+  aify_stack_node "${BASH_SOURCE[0]}" || exit 78
+fi
+
 # ONE LIVE INSTANCE PER AGENT (bin/aify-lease.sh, lib/agent-lease.mjs). Sourced first so every exit path,
 # traps included, can call the release; a wrapper directory without the helper gets no-op stubs.
 AIFY_LEASE_SH="@@WRAPPER_DIR@@/bin/aify-lease.sh"
@@ -698,7 +704,7 @@ if [ "${AIFY_CLAUDE_STRICT_MCP:-0}" = "1" ]; then
       done
     fi
   else
-    _mcp_cmd="node"
+    _mcp_cmd="${AIFY_NODE:-node}"
     _mcp_args="\"${AIFY_BRIDGE_DIR_FWD}/server.js\""
   fi
   # Services that opted into strict mode, carried as base64 and decoded here.
@@ -812,10 +818,10 @@ elif [ "${AIFY_FILE_ACTIVITY-1}" = 1 ]; then
     \"PostToolUse\": [ { \"hooks\": [ $(_aify_tool_hook "${AIFY_FILE_ACTIVITY-1}" "$AIFY_WRAPPER_DIR_FWD" success) ] } ],
     \"PostToolUseFailure\": [ { \"hooks\": [ $(_aify_tool_hook "${AIFY_FILE_ACTIVITY-1}" "$AIFY_WRAPPER_DIR_FWD" failure) ] } ]"
 fi
-_turn_hook="{ \"type\": \"command\", \"command\": \"node \\\"${AIFY_WRAPPER_DIR_FWD}/bin/aify-turn-start.mjs\\\"\", \"timeout\": 15 }"
+_turn_hook="{ \"type\": \"command\", \"command\": \"${AIFY_HOOK_NODE:-node} \\\"${AIFY_WRAPPER_DIR_FWD}/bin/aify-turn-start.mjs\\\"\", \"timeout\": 15 }"
 if [ -n "$AIFY_OWN_SERVICE" ]; then
-  _capture_hook="{ \"type\": \"command\", \"command\": \"node \\\"${AIFY_BRIDGE_DIR_FWD}/claude-session-hook.js\\\"\" }"
-  _resident_hook="{ \"type\": \"command\", \"command\": \"node \\\"${AIFY_BRIDGE_DIR_FWD}/agent-state-event.mjs\\\" resident-started claude\" }"
+  _capture_hook="{ \"type\": \"command\", \"command\": \"${AIFY_HOOK_NODE:-node} \\\"${AIFY_BRIDGE_DIR_FWD}/claude-session-hook.js\\\"\" }"
+  _resident_hook="{ \"type\": \"command\", \"command\": \"${AIFY_HOOK_NODE:-node} \\\"${AIFY_BRIDGE_DIR_FWD}/agent-state-event.mjs\\\" resident-started claude\" }"
   _start_hooks="$_capture_hook, $_resident_hook$AIFY_MODEL_HOOK, $_turn_hook"
   _submit_hooks="$_capture_hook$AIFY_HERDR_WORKING, $_turn_hook"
 else

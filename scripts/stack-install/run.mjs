@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // The full test of the stack's own Node and commands (aify-wrapper#39), in a throwaway profile with its own nvm folder.
 //
-//   node scripts/stack-install/run.mjs --installer <install.sh> --node-a <node> --node-b <node>
+//   node scripts/stack-install/run.mjs --installer <install.sh> --node-a <node> --node-b <node> [--node-old <node>]
 //     [--set <NAME>=<value>]... [-- <installer arguments>]
 //
 // A <node> is a folder that holds one, for example one of nvm's, which is only read; or a version such as 24.1.0, which is
 // downloaded from nodejs.org into .check-output/nodes and checked (fetch-node.mjs). The installer is aify-env's own
 // ./install.sh, or any other that writes aify-env's docs/STACK-INSTALL-v1.md. --set gives it one more variable, such as
 // AIFY_INSTALL_WRAPPER_SOURCE to test an aify-wrapper that aify-env does not pin yet; the profile's own variables win.
+// --node-old is a version aify does not support, 18.20.8 when left out: agents must start while it is the active one.
 //
 // IT REFUSES TO START when it could reach this computer's own PATH, ~/.local/bin or nvm (sealed-profile.mjs), and it
 // compares those before and after. A Linux with its own Node in /usr/bin is refused too: use a container there, such as
@@ -53,6 +54,7 @@ export class StackInstallTest {
     "update while a command runs": (profile) => this.#updateWhileRunning(profile),
     "files that are not ours": (profile) => this.#foreignFiles(profile),
     "command folder not on PATH": (profile) => this.#notOnPath(profile),
+    "agents with an old Node, or none": (profile) => this.#agentsStart(profile),
   };
   results = [];
 
@@ -162,22 +164,72 @@ export class StackInstallTest {
     this.#check("a command starts through a relative link in another folder", status === 0 && ASK["aify-env"].says.test(stdout), `exit ${status}: ${(stderr || stdout).trim().slice(0, 300)}`);
   }
 
-  /** A new claude-aify, rendered by the stack's own aify-wrapper-install, reaches a stand-in for the Claude client. */
-  async #claudeStarts(profile) {
+  /**
+   * A new claude-aify, rendered by the stack's own aify-wrapper-install, and a stand-in for the Claude client. `run` gives a
+   * line to Git Bash or the system's; the client leaves its arguments, its hook settings and what `node` is for the agent.
+   */
+  async #writeClaude(profile) {
     const client = path.join(profile.root, "client"), called = path.join(profile.root, "claude-was-called"), registry = path.join(profile.home, ".aify", "services.json");
     for (const dir of [client, path.dirname(registry)]) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(registry, JSON.stringify({ version: 1, services: {} }));
-    fs.writeFileSync(path.join(client, "claude"), '#!/bin/sh\nfor word in "$@"; do printf "%s\\n" "$word"; done > "$CLAUDE_WAS_CALLED"\n', { mode: 0o755 });
-    const env = { ...profile.env(), CLAUDE_WAS_CALLED: called };
-    env.PATH = [client, env.PATH].join(path.delimiter);
-    const words = SHELLS.bash, quoted = (file) => `'${file.replaceAll("\\", "/")}'`;
-    const run = (line) => { const [program, args] = words([line]); return start(program, args, { env, cwd: profile.home, timeout: 300_000 }); };
+    fs.writeFileSync(path.join(client, "claude"), `#!/bin/sh
+for word in "$@"; do printf '%s\\n' "$word"; [ "$last" != --settings ] || cp "$word" "$CLAUDE_WAS_CALLED.settings"; last=$word; done > "$CLAUDE_WAS_CALLED"
+{ node --version || echo none; } > "$CLAUDE_WAS_CALLED.node" 2>/dev/null
+`, { mode: 0o755 });
+    const quoted = (file) => `'${file.replaceAll("\\", "/")}'`;
+    const run = (line, more = {}) => {
+      const env = { ...profile.env(), CLAUDE_WAS_CALLED: called, ...more }, [program, args] = SHELLS.bash([line]);
+      env.PATH = [client, env.PATH].join(path.delimiter);
+      return start(program, args, { env, cwd: profile.home, timeout: 300_000 });
+    };
     const rendered = await run(`aify-wrapper-install --client claude --no-own-service --render-only ${quoted(profile.commands)} --registry ${quoted(registry)}`);
-    if (!this.#check("aify-wrapper-install writes a claude-aify", rendered.status === 0 && fs.existsSync(path.join(profile.commands, "claude-aify")), (rendered.stdout + rendered.stderr).slice(-600))) return;
+    if (!this.#check("aify-wrapper-install writes a claude-aify", rendered.status === 0 && fs.existsSync(path.join(profile.commands, "claude-aify")), (rendered.stdout + rendered.stderr).slice(-600))) return null;
+    return { run, called };
+  }
+
+  async #claudeStarts(profile) {
+    const claude = await this.#writeClaude(profile);
+    if (!claude) return;
+    const { run, called } = claude;
     const checked = await this.#askCheck(profile);
     this.#check("aify-wrapper-check answers ok about the new claude-aify", checked.status === 0 && checked.ok && checked.current.some((row) => row.name === "claude-aify"), `exit ${checked.status}: ${checked.summary}`);
     const launched = await run("claude-aify said-to-claude");
     this.#check("the new claude-aify starts the client", launched.status === 0 && fs.existsSync(called) && fs.readFileSync(called, "utf8").includes("said-to-claude"), `exit ${launched.status}: ${(launched.stdout + launched.stderr).slice(-600)}`);
+  }
+
+  /** A named claude-aify starts, and its hooks run, on the stack's own Node, while the agent keeps the user's. */
+  async #agentsStart(profile) {
+    if (!this.#names.includes("aify-wrapper-install")) return; // it renders a launcher, as #claudeStarts does
+    const first = await this.#install(profile);
+    if (!this.#check("the install before the agents succeeds", first.status === 0, first.said.slice(-600))) return;
+    const claude = await this.#writeClaude(profile);
+    if (!claude) return;
+    const { run, called } = claude, own = this.#record(profile).record.node.path, log = path.join(profile.root, "probe-agent.jsonl");
+    const onOwn = async (line, more) => {
+      fs.rmSync(log, { force: true });
+      // Without the lease's watch: it outlives the launcher by a moment, and keeps the profile's Node folder in use.
+      const ran = await run(line, { ...more, AIFY_STACK_PROBE_LOG: log, AIFY_STACK_PROBE_HOLD: "", AIFY_AGENT_LEASE_WATCH: "0" });
+      const execs = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((row) => JSON.parse(row)).filter((row) => row.script).map((row) => row.exec) : [];
+      const others = execs.filter((file) => !sameFile(file, own));
+      return { ran, wrong: ran.status !== 0 ? `exit ${ran.status}: ${(ran.stderr || ran.stdout).trim().slice(0, 400)}` : !execs.length ? "it started no Node" : others.length ? `it ran on ${others.join(", ")}` : "" };
+    };
+    for (const [label, when, version] of [["old", "with an old Node active", /^v\d+/], [null, "with no Node on PATH", /^none/]]) {
+      profile.use(label);
+      for (const file of [called, `${called}.settings`, `${called}.node`]) fs.rmSync(file, { force: true });
+      const { wrong } = await onOwn("claude-aify --aify-agent install-test said-to-claude");
+      if (!this.#check(`${when}: a named claude-aify starts, on the stack's own Node`, wrong === "" && fs.existsSync(called), wrong || "the client was not started")) continue;
+      const seen = fs.readFileSync(`${called}.node`, "utf8").trim();
+      this.#check(`${when}: the agent's own node is still that one`, version.test(seen) && !seen.startsWith(`v${this.#record(profile).record.node.version}`), seen);
+      const { hooks } = JSON.parse(fs.readFileSync(`${called}.settings`, "utf8"));
+      const commands = new Map(Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks).map((hook) => [/([\w-]+)\.m?js/.exec(hook.command)?.[1], { event, command: hook.command }])));
+      commands.delete(undefined);
+      for (const [name, { event, command }] of commands) {
+        const payload = JSON.stringify({ session_id: "11111111-1111-4111-8111-111111111111", cwd: profile.home, hook_event_name: event, source: "startup", tool_name: "Read", tool_input: { file_path: "x" } });
+        const hook = await onOwn(`printf %s "$HOOK_INPUT" | ${command}`, { HOOK_INPUT: payload, AIFY_AGENT_ID: "install-test" });
+        this.#check(`${when}: the hook ${name} runs on the stack's own Node`, hook.wrong === "", hook.wrong);
+      }
+      this.#check(`${when}: there are hooks to run`, commands.size > 1, `${commands.size}`);
+    }
   }
 
   /** What aify-wrapper-check answers when it is started as a command, with `names` for the stack commands it faults. */
@@ -278,14 +330,14 @@ async function waitFor(ready, ms) {
 
 if (process.argv[1] && sameFile(process.argv[1], fileURLToPath(import.meta.url))) {
   const [own, installerArgs = []] = [process.argv.slice(2).join("\0").split("\0--\0")].map(([mine, theirs]) => [mine.split("\0"), theirs?.split("\0")])[0];
-  const value = (name) => own[own.indexOf(name) + 1];
+  const value = (name) => (own.includes(name) ? own[own.indexOf(name) + 1] : name === "--node-old" ? "18.20.8" : undefined);
   if (["--installer", "--node-a", "--node-b"].some((name) => !own.includes(name) || !value(name))) {
-    process.stderr.write("usage: run.mjs --installer <install.sh> --node-a <node> --node-b <node> [--set <NAME>=<value>]... [-- <installer arguments>]\n<node>: a folder that holds one, or a version to download\n");
+    process.stderr.write("usage: run.mjs --installer <install.sh> --node-a <node> --node-b <node> [--node-old <node>] [--set <NAME>=<value>]... [-- <installer arguments>]\n<node>: a folder that holds one, or a version to download\n");
     process.exitCode = 64;
   } else {
     const installerEnv = Object.fromEntries(own.flatMap((word, i) => (own[i - 1] === "--set" ? [[word.slice(0, word.indexOf("=")), word.slice(word.indexOf("=") + 1)]] : [])));
     const node = (name) => (/^\d+\.\d+\.\d+$/.test(value(name)) ? fetchNode(value(name), NODES) : path.resolve(value(name)));
-    const test = new StackInstallTest({ installer: path.resolve(value("--installer")), installerArgs, installerEnv, nodes: { a: await node("--node-a"), b: await node("--node-b") } });
+    const test = new StackInstallTest({ installer: path.resolve(value("--installer")), installerArgs, installerEnv, nodes: { a: await node("--node-a"), b: await node("--node-b"), old: await node("--node-old") } });
     const ok = await test.run();
     process.stdout.write(`\n${test.results.filter((row) => row.ok).length} of ${test.results.length} checks passed\n`);
     process.exitCode = ok ? 0 : 1;

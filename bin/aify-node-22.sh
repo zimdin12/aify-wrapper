@@ -19,18 +19,23 @@ aify_node_major_of() {
 aify_ensure_node_ge_22() {
   [ "${AIFY_HERMES_SKIP_NODE_CHECK:-0}" = "1" ] && return 0
   local current_major=""
-  if command -v node >/dev/null 2>&1; then
-    current_major="$(aify_node_major_of node || true)"
+  # PATH's own, not the launcher's `node` function: hermes starts it by that name.
+  if type -P node >/dev/null 2>&1; then
+    current_major="$(aify_node_major_of "$(type -P node)" || true)"
   fi
   if [ -n "$current_major" ] && [ "$current_major" -ge 22 ] 2>/dev/null; then
     return 0
   fi
-  # 1. Honor an explicitly configured HERMES_NODE if it is >=22.
+  # 1. Honor an explicitly configured HERMES_NODE if it is >=22, else the Node aify-env's install recorded.
+  if [ -z "${HERMES_NODE:-}" ] && [ -n "${AIFY_NODE:-}" ]; then HERMES_NODE="$AIFY_NODE"; fi
   if [ -n "${HERMES_NODE:-}" ] && [ -x "${HERMES_NODE:-}" ]; then
     local hm
     hm="$(aify_node_major_of "$HERMES_NODE" || true)"
     if [ -n "$hm" ] && [ "$hm" -ge 22 ] 2>/dev/null; then
-      PATH="$(dirname "$HERMES_NODE"):$PATH"
+      hm="$(dirname "$HERMES_NODE")"
+      # `C:/...` would be two entries in Git Bash's PATH.
+      if command -v cygpath >/dev/null 2>&1; then hm="$(cygpath -u "$hm")"; fi
+      PATH="$hm:$PATH"
       export PATH HERMES_NODE
       return 0
     fi

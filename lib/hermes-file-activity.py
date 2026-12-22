@@ -70,7 +70,7 @@ def _reap(process: subprocess.Popen) -> None:
 
 
 def _hand_off(payload: dict, outcome: str) -> None:
-    node = shutil.which("node")
+    node = os.environ.get("AIFY_NODE") or shutil.which("node")
     if not node:
         return
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}

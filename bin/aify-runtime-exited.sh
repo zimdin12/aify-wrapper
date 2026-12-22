@@ -14,6 +14,7 @@
 # in the operator's terminal. Both reports run in the background and are waited on for a bounded
 # time; one still running after that is left to finish on its own rather than holding the exit.
 
+[ -z "${AIFY_NODE:-}" ] || node() { "$AIFY_NODE" "$@"; } # the launcher's Node (aify-node.sh)
 bridge="${1:-}"
 pids=""
 if [ -n "${AIFY_AGENT_ID:-}" ] && [ -n "$bridge" ] && [ -f "$bridge/agent-state-event.mjs" ]; then
