@@ -46,10 +46,10 @@ function machine({ policy = null, admin = null, writes = true, failing = [], rou
   };
 }
 
-test("the rendered plugin runs the bridge's gated entry straight from node, under the channel's server key", () => {
+test("the rendered plugin runs the bridge's gated entry on the launcher's Node, else PATH's, under the channel's server key", () => {
   const files = renderMarketplace(BRIDGE);
   const plugin = JSON.parse(files[path.join("plugins", OUR_ENTRY.plugin, ".claude-plugin", "plugin.json")]);
-  assert.deepEqual(plugin.mcpServers, { [CHANNEL_SERVER]: { command: "node", args: [path.join(BRIDGE, PLUGIN_ENTRY)] } });
+  assert.deepEqual(plugin.mcpServers, { [CHANNEL_SERVER]: { command: "${AIFY_NODE:-node}", args: [path.join(BRIDGE, PLUGIN_ENTRY)] } });
   const market = JSON.parse(files[path.join(".claude-plugin", "marketplace.json")]);
   assert.equal(market.name, OUR_ENTRY.marketplace);
   assert.deepEqual(market.plugins.map((p) => p.name), [OUR_ENTRY.plugin]);

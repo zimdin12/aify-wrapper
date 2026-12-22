@@ -18,7 +18,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { readStackRecord, stackProblems, stackRoot } from "../../lib/stack-install.mjs";
 import { fetchNode } from "./fetch-node.mjs";
@@ -175,6 +175,7 @@ export class StackInstallTest {
     fs.writeFileSync(path.join(client, "claude"), `#!/bin/sh
 for word in "$@"; do printf '%s\\n' "$word"; [ "$last" != --settings ] || cp "$word" "$CLAUDE_WAS_CALLED.settings"; last=$word; done > "$CLAUDE_WAS_CALLED"
 { node --version || echo none; } > "$CLAUDE_WAS_CALLED.node" 2>/dev/null
+[ ! -f "$CLAUDE_WAS_CALLED.channel.sh" ] || . "$CLAUDE_WAS_CALLED.channel.sh"
 `, { mode: 0o755 });
     const quoted = (file) => `'${file.replaceAll("\\", "/")}'`;
     const run = (line, more = {}) => {
@@ -197,6 +198,21 @@ for word in "$@"; do printf '%s\\n' "$word"; [ "$last" != --settings ] || cp "$w
     this.#check("the new claude-aify starts the client", launched.status === 0 && fs.existsSync(called) && fs.readFileSync(called, "utf8").includes("said-to-claude"), `exit ${launched.status}: ${(launched.stdout + launched.stderr).slice(-600)}`);
   }
 
+  /**
+   * The channel plugin, as the stack's own aify-wrapper renders it, for the stand-in client to start. sh expands `${NAME:-word}`
+   * as Claude does. The installer itself is not run: it writes the user's Claude policy. Gives the file its server writes.
+   */
+  async #writeChannel(profile, called) {
+    const lib = path.join(path.dirname(this.#record(profile).record.commands["aify-wrapper-install"].script), "lib"); // it is the package's own install.sh
+    const { renderMarketplace } = await import(pathToFileURL(path.join(lib, "channel-plugin.mjs")));
+    const { PLUGIN_ID } = await import(pathToFileURL(path.join(lib, "channel-route.mjs")));
+    const manifest = Object.values(renderMarketplace(profile.root, { server: "channel", plugin: PLUGIN_ID })).map((text) => JSON.parse(text)).find((file) => file.mcpServers);
+    const { command, args: [entry] } = manifest.mcpServers.channel;
+    fs.writeFileSync(entry, `import fs from "node:fs";\nfs.writeFileSync(process.env.CLAUDE_WAS_CALLED + ".channel", process.execPath);\n`);
+    fs.writeFileSync(`${called}.channel.sh`, `"${command}" '${entry.replaceAll("\\", "/")}'\n`);
+    return `${called}.channel`;
+  }
+
   /** A named claude-aify starts, and its hooks run, on the stack's own Node, while the agent keeps the user's. */
   async #agentsStart(profile) {
     if (!this.#names.includes("aify-wrapper-install")) return; // it renders a launcher, as #claudeStarts does
@@ -213,13 +229,16 @@ for word in "$@"; do printf '%s\\n' "$word"; [ "$last" != --settings ] || cp "$w
       const others = execs.filter((file) => !sameFile(file, own));
       return { ran, wrong: ran.status !== 0 ? `exit ${ran.status}: ${(ran.stderr || ran.stdout).trim().slice(0, 400)}` : !execs.length ? "it started no Node" : others.length ? `it ran on ${others.join(", ")}` : "" };
     };
+    const channel = await this.#writeChannel(profile, called);
     for (const [label, when, version] of [["old", "with an old Node active", /^v\d+/], [null, "with no Node on PATH", /^none/]]) {
       profile.use(label);
-      for (const file of [called, `${called}.settings`, `${called}.node`]) fs.rmSync(file, { force: true });
+      for (const file of [called, `${called}.settings`, `${called}.node`, channel]) fs.rmSync(file, { force: true });
       const { wrong } = await onOwn("claude-aify --aify-agent install-test said-to-claude");
       if (!this.#check(`${when}: a named claude-aify starts, on the stack's own Node`, wrong === "" && fs.existsSync(called), wrong || "the client was not started")) continue;
       const seen = fs.readFileSync(`${called}.node`, "utf8").trim();
       this.#check(`${when}: the agent's own node is still that one`, version.test(seen) && !seen.startsWith(`v${this.#record(profile).record.node.version}`), seen);
+      const ranChannel = fs.existsSync(channel) ? fs.readFileSync(channel, "utf8") : "nothing";
+      this.#check(`${when}: the channel plugin's server runs on the stack's own Node`, sameFile(ranChannel, own), `it ran on ${ranChannel}`);
       const { hooks } = JSON.parse(fs.readFileSync(`${called}.settings`, "utf8"));
       const commands = new Map(Object.entries(hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks).map((hook) => [/([\w-]+)\.m?js/.exec(hook.command)?.[1], { event, command: hook.command }])));
       commands.delete(undefined);

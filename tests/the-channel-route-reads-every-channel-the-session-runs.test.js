@@ -13,7 +13,8 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { withOurChannel } from "../lib/channel-policy.mjs";
-import { channelServers as channelServersDeclared, claudeConfigPaths, configuredChannels as configuredChannelsDeclared, declaredGate, decideRoute as decideRouteDeclared, gateOf, PLUGIN_ENTRY, PLUGIN_ID, pluginBlocker as pluginBlockerDeclared, routeHere as routeHereDeclared, samePath, SUPPORTED_GATE, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
+import { renderMarketplace } from "../lib/channel-plugin.mjs";
+import { channelServers as channelServersDeclared, claudeConfigPaths, configuredChannels as configuredChannelsDeclared, declaredGate, decideRoute as decideRouteDeclared, gateOf, PLUGIN_COMMANDS, PLUGIN_ENTRY, PLUGIN_ID, pluginBlocker as pluginBlockerDeclared, routeHere as routeHereDeclared, samePath, SUPPORTED_GATE, USER_SCOPE_ENTRY } from "../lib/channel-route.mjs";
 
 const CHANNEL_SERVER = "aify-comms-channel";
 const fixtureChannel = { server: CHANNEL_SERVER, plugin: "aify-channel@aify-local" };
@@ -63,6 +64,15 @@ test("the declaration is read as a version, and only the supported one passes", 
 
 test("every gated server: the plugin route", () => {
   assert.deepEqual(decideRoute(ready()), { route: "plugin", reason: "" });
+});
+
+test("the plugin as it is rendered now takes the plugin route, and one that runs another program does not", () => {
+  const rendered = Object.values(renderMarketplace(BRIDGE, { server: CHANNEL_SERVER, plugin: PLUGIN_ID })).find((text) => text.includes("mcpServers"));
+  assert.deepEqual(decideRoute(ready({ manifestText: rendered })), { route: "plugin", reason: "" });
+  for (const command of PLUGIN_COMMANDS) assert.equal(decideRoute(ready({ manifestText: rendered.replace("${AIFY_NODE:-node}", command) })).route, "plugin", command);
+  const other = rendered.replace("${AIFY_NODE:-node}", "${OTHER:-node}");
+  assert.notEqual(other, rendered);
+  assert.match(decideRoute(ready({ manifestText: other })).reason, /does not run/);
 });
 
 for (const [name, over, said] of [

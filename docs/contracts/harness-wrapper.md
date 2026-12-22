@@ -110,8 +110,9 @@ of them; comms' pinned installer also consumes fragments/fingerprint.
 ## The Node an agent's session runs aify on
 
 A launcher beside aify-env's `aify-commands.paths` takes the `node` named there at each start and exports it as
-`AIFY_NODE`, a native path. The launcher's own calls and its helpers run on it, Claude's hooks name it in full, and the
-Hermes plugins read the variable. `PATH` is not changed for it, so the agent's own `node` is still the user's. The one
+`AIFY_NODE`, a native path. The launcher's own calls and its helpers run on it, Claude's hooks name it in full, the
+channel plugin's server is started with `${AIFY_NODE:-node}`, which Claude expands, and the Hermes plugins read the
+variable. `PATH` is not changed for it, so the agent's own `node` is still the user's. The one
 exception is older than this: hermes-aify puts a Node 22 or later first on `PATH` when the active one is older, because
 Hermes' terminal client needs it, and it now takes this Node before it looks through nvm's.
 
