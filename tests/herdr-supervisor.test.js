@@ -139,8 +139,10 @@ test("the env is started with the context file, led by the flag aify-env require
   await instance.start({ io: fakeIo() });
   const launch = processes.calls.find(call => call.argv?.[0] === "pane" && call.argv?.[1] === "run");
   assert.equal(launch.argv[2], "w1:p1", "the env did not land in the first space");
-  assert.equal(launch.argv[4], "--instance-context");
-  assert.equal(launch.argv[5], instance.contextFile);
+  assert.equal(launch.argv.length, 4, "the command was not handed over as one text");
+  const [, flag, typedPath] = /^aify-env (\S+) (.+)$/.exec(launch.argv[3]);
+  assert.equal(flag, "--instance-context");
+  assert.equal(path.resolve(typedPath.replace(/^"(.*)"$/, "$1")), path.resolve(instance.contextFile));
   // ADVERTISING IS NO LONGER FORCED OFF. It was, and that made the instance describe no runtimes and
   // no terminal -- the service saw a host that could run nothing, the dashboard showed no environment
   // online, and nothing the instance started was reachable. The operator's ruling: it behaves like any
@@ -155,6 +157,29 @@ test("the env is started with the context file, led by the flag aify-env require
   assert.equal(server.env.AIFY_HERDR_INVOCATION, instance.invocation, "the pane inherits the SERVER's environment, and it lacks the invocation");
   // And it must not share the host's pane ledger, or a restore in one instance prunes the other's.
   assert.ok(String(launch.env.AIFY_HERDR_LEDGER).includes(instance.invocation));
+});
+
+test("A HOME FOLDER WITH A SPACE reaches the pane's shell as one quoted word", async () => {
+  // `pane run` joins its words with spaces and types them, so an unquoted path became two arguments.
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aify-herdr-sup-"));
+  const processes = fakeProcesses();
+  const instance = instanceIn(processes, { profileRoot: path.join(base, "R&D (x) O'Neil ^") });
+  const started = await instance.start({ io: fakeIo() });
+  assert.equal(started.ok, true, started.error);
+  const launch = processes.calls.find(call => call.argv?.[0] === "pane" && call.argv?.[1] === "run");
+  const context = process.platform === "win32" ? instance.contextFile.replaceAll("\\", "/") : instance.contextFile;
+  assert.equal(launch.argv[3], `aify-env --instance-context "${context}"`);
+});
+
+test("a home folder no shell can be given is refused by name, and nothing is typed", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "aify-herdr-sup-"));
+  const processes = fakeProcesses();
+  const started = await instanceIn(processes, { profileRoot: path.join(base, "50% off") }).start({ io: fakeIo() });
+  assert.equal(started.ok, false);
+  assert.equal(started.phase, "env");
+  assert.match(started.error, /cannot be typed into a pane/);
+  assert.match(started.error, /50% off/, "the refusal does not name the folder");
+  assert.equal(processes.calls.some(call => call.argv?.[0] === "pane" && call.argv?.[1] === "run"), false);
 });
 
 test("a missing herdr names the SERVE phase instead of timing out twenty seconds later", async () => {
