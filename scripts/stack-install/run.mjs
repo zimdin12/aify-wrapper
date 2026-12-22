@@ -174,26 +174,34 @@ export class StackInstallTest {
     const run = (line) => { const [program, args] = words([line]); return start(program, args, { env, cwd: profile.home, timeout: 300_000 }); };
     const rendered = await run(`aify-wrapper-install --client claude --no-own-service --render-only ${quoted(profile.commands)} --registry ${quoted(registry)}`);
     if (!this.#check("aify-wrapper-install writes a claude-aify", rendered.status === 0 && fs.existsSync(path.join(profile.commands, "claude-aify")), (rendered.stdout + rendered.stderr).slice(-600))) return;
+    const checked = await this.#askCheck(profile);
+    this.#check("aify-wrapper-check answers ok about the new claude-aify", checked.status === 0 && checked.ok && checked.current.some((row) => row.name === "claude-aify"), `exit ${checked.status}: ${checked.summary}`);
     const launched = await run("claude-aify said-to-claude");
     this.#check("the new claude-aify starts the client", launched.status === 0 && fs.existsSync(called) && fs.readFileSync(called, "utf8").includes("said-to-claude"), `exit ${launched.status}: ${(launched.stdout + launched.stderr).slice(-600)}`);
   }
 
+  /** What aify-wrapper-check answers when it is started as a command, with `names` for the stack commands it faults. */
+  async #askCheck(profile) {
+    const [program, args] = Object.values(SHELLS)[0](["aify-wrapper-check", "--json", "--strict"]);
+    const ran = await start(program, args, { env: profile.env(), cwd: profile.home, timeout: 120_000 });
+    try {
+      const { ok, summary, current, stackCommands } = JSON.parse(ran.stdout);
+      return { status: ran.status, ok, summary, current, names: stackCommands.problems.map((row) => row.name) };
+    } catch { return { status: ran.status, ok: false, current: [], summary: `no report: ${ran.stderr.slice(0, 200)}` }; }
+  }
+
   /** aify-wrapper-check, started as a command: it names a file changed by hand, and one that comes first on PATH. */
   async #namesWhatIsWrong(profile) {
-    const [program, args] = Object.values(SHELLS)[0](["aify-wrapper-check", "--json", "--strict"]);
-    const asked = async () => {
-      const ran = await start(program, args, { env: profile.env(), cwd: profile.home, timeout: 120_000 });
-      try { return { status: ran.status, names: JSON.parse(ran.stdout).stackCommands.problems.map((row) => row.name) }; } catch { return { status: ran.status, names: [`no report: ${ran.stderr.slice(0, 200)}`] }; }
-    };
     const expect = async (what, file, text) => {
       const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
       fs.writeFileSync(file, text, { mode: 0o755 });
-      const { status, names } = await asked();
-      this.#check(what, status === 1 && names.length === 1 && names[0] === "aify-env", `exit ${status}, it named ${names.join(", ") || "nothing"}`);
+      const { status, names } = await this.#askCheck(profile);
+      this.#check(what, status === 1 && names?.join() === "aify-env", `exit ${status}, it named ${names?.join(", ") || "nothing"}`);
       if (before) fs.writeFileSync(file, before); else fs.rmSync(file);
     };
-    const quiet = await asked();
-    this.#check("aify-wrapper-check has nothing to say about a sound stack", quiet.names.length === 0, quiet.names.join(", "));
+    const quiet = await this.#askCheck(profile);
+    // It is not ok yet: without a launcher it says that nothing was checked. After the first one it is (#claudeStarts).
+    this.#check("aify-wrapper-check finds no fault in a sound stack's commands", quiet.names?.length === 0, quiet.names?.join(", ") ?? quiet.summary);
     await expect("aify-wrapper-check names a command changed by hand", path.join(profile.commands, "aify-env"), "#!/bin/sh\necho changed\n");
     await expect("aify-wrapper-check names a command that nvm's folder hides", path.join(profile.bin, "aify-env"), "#!/bin/sh\necho another\n");
   }
