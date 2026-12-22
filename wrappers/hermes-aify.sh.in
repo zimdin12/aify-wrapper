@@ -452,7 +452,7 @@ hermes_aify_defaults
 # THE MODEL seeds every hermes this launch starts, the gateway host included: hermes reads
 # HERMES_INFERENCE_MODEL as its model for a session it builds (tui_gateway/server.py `_env_model_seed`;
 # a sealed host answered `session.create {}` with it, aify-comms
-# docs/superpowers/plans/evidence/2026-10-01-p6/hermes-model-probe.mjs). A session that is resumed keeps
+# docs/superpowers/plans/evidence/2026-10-01-p6/hermes-model-probe-result.json). A session that is resumed keeps
 # the model it was stored with, which is hermes' rule, and a gateway host that is already running keeps
 # the seed it was started with.
 # Both names, so an inherited HERMES_MODEL cannot outrank the model chosen here.

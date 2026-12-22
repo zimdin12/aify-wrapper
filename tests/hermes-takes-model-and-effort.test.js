@@ -4,7 +4,7 @@
 //
 // A sealed hermes 0.21.5 gateway host built a new session on HERMES_INFERENCE_MODEL, and took a
 // session-scoped `config.set reasoning`; hermes has no launch-time effort lever on the gateway path
-// (aify-comms docs/superpowers/plans/evidence/2026-10-01-p6/hermes-model-probe.mjs). The loop that sets
+// (aify-comms docs/superpowers/plans/evidence/2026-10-01-p6/hermes-model-probe-result.json). The loop that sets
 // it per session is aify-comms' (mcp/stdio/hermes-session-effort.mjs).
 //
 // EXECUTED on the launcher's plain path (`hermes-aify chat`), to a stub hermes that records its
