@@ -17,7 +17,8 @@ Hooks only trigger scans. The witness is an exact supported non-meta, non-sidech
 - Known resume file: capture its byte length before the native process starts. Its old records and any partial line already at the fence are excluded.
 - Fresh launch with no resume/continue/fork/session-id selector or computed handle: synchronous SessionStart binds its exact target. An existing file is fenced at its current length. An absent file is bound at zero; no file/directory is created by binding. When that same target appears, scanning starts at zero and fixes its native file identity.
 - Resume/continue/explicit handle: an absent file cannot acquire a zero fence. Forks are disabled because their transcript can contain copied history.
-- Later native session/path changes, replacement, truncation, rewritten boundary bytes or an unreadable identity refuse rather than resetting history. A file absent at fresh binding may remain absent until its first record; once identified it cannot be rebound.
+- A session that enters or leaves a git worktree takes its transcript along to another project folder. The same session id and the same file (volume, file number and creation time) at the new path go on from the same position, and reports keep the identity they were first sent with. A fresh transcript nothing has read yet has no identity; it is followed by session id alone, once its first path is empty. The first event after a resume in a worktree names the folder the agent was started in, where there is no transcript; the launched file stays in use.
+- Later native session changes, another file at a new path, replacement, truncation, rewritten boundary bytes or an unreadable identity refuse rather than resetting history. A file absent at fresh binding may remain absent until its first record; once identified it cannot be rebound.
 
 SessionStart, PostModelSwitch, SessionEnd and the turn-start hook's prompt check use the same incremental whole-line scan, lock and cursor. Normal wrapper EXIT performs a final best-effort drain before releasing lifetime/lease ownership, preserving the runtime's exit status. Each scan selects the latest complete native record, identified and ordered by its newline-terminated byte END offset, never by callback time, displayed value or UUID sorting. Distinct same-value picks are not deduplicated.
 
@@ -40,7 +41,9 @@ No hook starts a child process. A lock another process holds is waited for, neve
 
 A session launched with an earlier version keeps its registrations and its stored state, and runs this code once the package it points at is updated. A model hook it registered on UserPromptSubmit or Stop ends without reading the transcript. Its next picks are saved even if its launch step was cut off; only its EXIT drain then stays off until a restart.
 
-A session that cannot save picks says so when it starts, in one line: the launch could not prepare it, or it was started with `--fork-session`. A session that is replaced later, for example by `/clear`, says so at that moment.
+A session that cannot save picks says so when it starts, in one line: the launch could not prepare it, or it was started with `--fork-session`.
+
+**Known limit: `/clear`, and `/resume` or `/branch` inside a session.** Each of them puts the agent in another session, and from then on its picks are not saved. The session says so in one line at that moment. Restarting the agent turns saving on again. Compaction, `--resume` at launch and a git worktree keep the same session, so they are not affected. What a fix would need is in [issue 51](https://github.com/zimdin12/aify-wrapper/issues/51).
 
 ## The model that is saved
 
@@ -78,6 +81,6 @@ The receiver's fence is memory-only and resets on restart. Domain binding does n
 
 ## Limits and checks
 
-A failed POST logs locally once for that attempt. From a hook the native position is consumed, with no queued retry or replay; from a prompt check a report no Env answered is left for the next prompt. Hard kills, transport loss and unsupported commands cannot guarantee final delivery. Reporting failure does not fail the useful native launch.
+A failed POST logs locally once for that attempt. Claude Code hides that log, so a pick lost this way is also told to the operator in one line: that aify-env refused it or did not answer. From a hook the native position is consumed, with no queued retry or replay; from a prompt check a report no Env answered is left for the next prompt. Hard kills, transport loss and unsupported commands cannot guarantee final delivery. Reporting failure does not fail the useful native launch.
 
 `tests/model-selection-launch.test.js` executes the real rendered launcher into a sealed runtime that fires the registered effective hook commands, including the exact hook registrations, absent fresh files, resumed history, Herdr/activity composition, forwarded settings, a model in no picker list, a launch step slower than a hook may be, a pick found at a prompt and EXIT-only delivery. Its runtime writes a switch's record after the hook has started, as Claude Code does. `tests/model-prompt-scan.test.js` runs the real hooks as processes: a scan that throws, hangs or finds its lock held, and a recorder that sees any process they start. The reporter, parser/cursor and transport test files cover the value, identity and continuity guards. These fixtures never run a real agent runtime or start an environment daemon.

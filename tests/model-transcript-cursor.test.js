@@ -207,3 +207,14 @@ test("an outcome that saved nothing is still an outcome: for this session only, 
     assert.deepEqual(scan(f.captured.state).outcomes.map((o) => [o.promptId, o.display, o.saved]), [[pick.command.promptId, display, false]], said);
   }
 });
+
+test("moved: the same file at a new path goes on where it was, under its first identity; another file is null", (t) => {
+  const f = fixture(t); fs.appendFileSync(f.file, choice("A").text); const read = scan(f.captured.state).state;
+  const folder = path.join(f.dir, "tree"), to = path.join(folder, `${SESSION}.jsonl`), was = fs.realpathSync(f.file); fs.mkdirSync(folder);
+  // The copy gets a folder of its own: Windows gives a file renamed to a name deleted just before that file's creation time.
+  const copy = path.join(f.dir, "copy", `${SESSION}.jsonl`); fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(f.file, copy);
+  assert.equal(TranscriptCursor.moved(read, copy, was), null, "a copy has its own file number");
+  assert.equal(TranscriptCursor.moved(read, to, was), null, "nothing is there");
+  fs.renameSync(f.file, to); fs.appendFileSync(to, choice("B").text); const next = scan(TranscriptCursor.moved(read, to, was));
+  assert.deepEqual([next.problem, next.selection.display, next.selection.transcriptIdentity], ["", "B", read.identity]);
+});

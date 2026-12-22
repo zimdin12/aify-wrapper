@@ -101,6 +101,7 @@ test("a resumed SessionStart with contrary identity permanently refuses even bef
     await w.reporter.initialize({ claimedAgent: "test-agent", resumeId: SESSION });
     const before = JSON.parse(fs.readFileSync(w.reporter.file, "utf8"));
     const transcript_path = change.transcript_path && path.join(path.dirname(w.file), change.transcript_path);
+    if (transcript_path) { fs.mkdirSync(path.dirname(transcript_path)); fs.copyFileSync(w.file, transcript_path); }
     await w.reporter.hook(w.payload("SessionStart", { source: "resume", ...change, transcript_path }));
     await w.switched(); await w.reporter.finish();
     assert.deepEqual(JSON.parse(fs.readFileSync(w.reporter.file, "utf8")), { ...before, blocked: true }, "conflicting session or path did not block the original cursor");
@@ -184,6 +185,7 @@ test("a failed POST consumes its position, logs once and never queues or replays
   let attempts = 0; w.reporter.fetchImpl = async () => { attempts++; throw new Error("fixture transport failure"); };
   await w.switched(); await w.reporter.finish();
   assert.equal(attempts, 1); assert.equal(w.logs.length, 1); assert.match(w.logs[0], /failed; not queued or replayed/);
+  assert.deepEqual(w.told, ['the model pick "A" was not saved for test-agent: aify-env did not answer. Pick it again'], "Claude hides the log of a hook, so the operator was told nothing");
 });
 
 test("a later native-session switch is blocked rather than rebound or scanned as a new lifetime", async (t) => {
@@ -353,7 +355,8 @@ test("a prompt that finds no Env leaves the pick for the next one; a refusal is 
   append(w.file, "B"); w.reporter.fetchImpl = async () => { throw new TypeError("fetch failed"); }; await prompt(); await prompt();
   assert.equal(w.state().cursor.offset, 0, "an unanswered report consumed the pick"); assert.equal(w.logs.length, 2); assert.match(w.logs[0], /the next prompt sends it again/);
   w.reporter.fetchImpl = send; await prompt(); assert.deepEqual(w.values(), ["provider/b"]);
-  append(w.file, "A"); let refused = 0; w.reporter.fetchImpl = async () => { refused++; return { ok: false }; }; await prompt(); await prompt();
+  append(w.file, "A"); let refused = 0; w.reporter.fetchImpl = async () => { refused++; return { ok: false }; };
+  assert.equal(await prompt(), notSaved("A", "aify-env refused it. Pick it again")); assert.equal(await prompt(), "");
   assert.deepEqual({ refused, offset: w.state().cursor.offset }, { refused: 1, offset: fs.statSync(w.file).size });
 });
 
@@ -438,4 +441,60 @@ test("only a switch waits: a session that starts or ends with nothing to read do
   const w = await launched(t, { recordWaitMs: undefined }), from = Date.now();
   for (const event of ["SessionStart", "SessionEnd"]) await w.reporter.hook(w.payload(event, { prompt_id: own }));
   await w.reporter.finish(); assert.ok(Date.now() - from < EARLY, `${Date.now() - from} ms`);
+});
+
+// Recorded from Claude Code 2.1.355: entering a git worktree renames the transcript into that folder's project, and the
+// first event after a resume there names the folder the agent was started in, where there is no transcript.
+const REPLACED = `${OFF}it is no longer the session the agent was launched with. Restart the agent`;
+function worktree(w, name = "project--claude-worktrees-tree") {
+  const file = path.join(path.dirname(path.dirname(w.file)), name, `${SESSION}.jsonl`); fs.mkdirSync(path.dirname(file), { recursive: true });
+  return file;
+}
+
+test("a session that enters a worktree keeps saving its picks, under the identity Env holds, and so does one that leaves it", async (t) => {
+  const w = await launched(t), moved = worktree(w), at = (event, file, more) => w.payload(event, { transcript_path: file, ...more });
+  await w.switched("A"); fs.renameSync(w.file, moved);
+  append(moved, "B"); assert.equal(await w.reporter.prompt(at("UserPromptSubmit", moved)), "");
+  fs.renameSync(moved, w.file); append(w.file, "C", { typed: "provider/c" }); assert.equal(await w.reporter.prompt(at("UserPromptSubmit", w.file)), "");
+  assert.deepEqual({ values: w.values(), told: w.told, blocked: w.state().blocked }, { values: ["provider/a", "provider/b", "provider/c"], told: [], blocked: false });
+  assert.equal(new Set(w.posted.slice(1).map((p) => p.body.transcriptIdentity)).size, 1, "Env refuses a second identity in one launch");
+});
+
+test("a switch that is the first event after the move waits for its record at the new place", async (t) => {
+  const w = await launched(t, { recordWaitMs: undefined }), moved = worktree(w); await w.switched("A"); fs.renameSync(w.file, moved);
+  const from = Date.now(), hook = w.reporter.hook(w.payload("PostModelSwitch", { ...ownEvent, transcript_path: moved }));
+  await later(250, () => append(moved, "B", picked)); await hook;
+  assert.deepEqual(w.values(), ["provider/a", "provider/b"]); assert.ok(Date.now() - from < EARLY, "it did not see the record being written");
+});
+
+test("a fresh session whose first prompt enters a worktree, before anything was read, saves its first pick", async (t) => {
+  const w = await world(t); fs.rmSync(w.file); await w.reporter.initialize({ claimedAgent: "test-agent", argv: [] }); await w.reporter.hook(w.payload("SessionStart"));
+  const moved = worktree(w); append(moved, "B"); assert.equal(await w.reporter.prompt(w.payload("UserPromptSubmit", { transcript_path: moved })), "");
+  assert.deepEqual(w.posted.slice(1).map((p) => p.body.value), ["provider/b"]); assert.deepEqual(w.told, []);
+});
+
+test("a session resumed in a worktree saves its picks, though its first event names a folder without the transcript", async (t) => {
+  const w = await world(t), moved = worktree(w); append(w.file, "C"); fs.renameSync(w.file, moved);
+  await w.reporter.initialize({ claimedAgent: "test-agent", resumeId: SESSION, argv: [] });
+  await w.reporter.hook(w.payload("SessionStart", { source: "resume" })); assert.deepEqual(w.told, []);
+  append(moved, "B"); assert.equal(await w.reporter.prompt(w.payload("UserPromptSubmit", { transcript_path: moved })), "");
+  assert.deepEqual(w.posted.slice(1).map((p) => p.body.value), ["provider/b"], "nothing saved, or the resumed history replayed");
+});
+
+test("another session, a new file in the transcript's place, and a copy beside it all stop saving and say so", async (t) => {
+  const other = randomUUID();
+  const cases = {
+    "same file, other session": (w, moved) => { const file = path.join(path.dirname(moved), `${other}.jsonl`); fs.renameSync(w.file, file); return { session_id: other, transcript_path: file }; },
+    "another session whose file is not there yet, as after /clear": (_w, moved) => ({ session_id: other, transcript_path: path.join(path.dirname(moved), `${other}.jsonl`) }),
+    "new file, same session": (w, moved) => { fs.copyFileSync(w.file, moved); fs.rmSync(w.file); return { transcript_path: moved }; },
+    "copy while the first is still there": (w, moved) => { fs.copyFileSync(w.file, moved); return { transcript_path: moved }; },
+  };
+  for (const [name, change] of Object.entries(cases)) {
+    const w = await launched(t); await w.switched("A"); const now = change(w, worktree(w)); if (fs.existsSync(now.transcript_path)) append(now.transcript_path, "B");
+    assert.equal(await w.reporter.prompt(w.payload("UserPromptSubmit", now)), REPLACED, name);
+    await w.reporter.hook(w.payload("PostModelSwitch", now)); assert.deepEqual({ values: w.values(), blocked: w.state().blocked }, { values: ["provider/a"], blocked: true }, name);
+  }
+  const unread = await world(t); fs.rmSync(unread.file); await unread.reporter.initialize({ claimedAgent: "test-agent", argv: [] }); await unread.reporter.hook(unread.payload("SessionStart"));
+  const beside = worktree(unread); append(unread.file, "A"); append(beside, "B");
+  assert.equal(await unread.reporter.prompt(unread.payload("UserPromptSubmit", { transcript_path: beside })), REPLACED, "not read yet, but its own file is there");
 });
