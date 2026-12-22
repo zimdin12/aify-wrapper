@@ -88,6 +88,14 @@ test("the copied examples are Env's own", { skip: !SHARED ? "AIFY_ENV_REPO is no
   assert.deepEqual(JSON.parse(EXAMPLES), JSON.parse(fs.readFileSync(SHARED, "utf8")));
 });
 
+test("a command name with a path in it is refused, even when its files are named to match", (t) => {
+  const s = installed(t);
+  const { files, ...command } = s.record.commands["aify-env"];
+  const renamed = Object.fromEntries(Object.entries(files).map(([base, hash]) => [`../${base}`, hash]));
+  s.save({ ...s.record, commands: { "../aify-env": { ...command, files: renamed } } });
+  assert.match(readStackRecord(s.root).problem, /not a command name/);
+});
+
 const FAULTS = {
   "the Node copy is gone": [(s) => fs.rmSync(s.record.node.path), "node", /missing/],
   "the Node copy changed": [(s) => s.write(s.record.node.path, "other"), "node", /not the file the install wrote/],

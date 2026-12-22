@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { resolveOnPath } from "../lib/path-lookup.mjs";
+import { resolveOnPath, suffixes } from "../lib/path-lookup.mjs";
 
 function dirWith(names) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-path-"));
@@ -82,4 +82,11 @@ test("an empty PATH says so, rather than reporting a search it never made", () =
   const refused = resolveOnPath("aify-env", { env: {}, platform: HERE });
   assert.equal(refused.ok, false);
   assert.match(refused.why, /PATH is empty/);
+});
+
+test("the suffixes a bare name may carry: PATHEXT's and PowerShell's own on Windows, none elsewhere", () => {
+  assert.deepEqual(suffixes("linux", { PATHEXT: ".EXE" }), [""]);
+  const lower = (env) => [...new Set(suffixes("win32", env).map((end) => end.toLowerCase()))];
+  assert.deepEqual(lower({ PATHEXT: ".EXE;.CMD" }), ["", ".exe", ".cmd", ".ps1"]);
+  assert.deepEqual(lower({}), ["", ".com", ".exe", ".bat", ".cmd", ".ps1"]);
 });
