@@ -41,10 +41,10 @@ Sources, read 2026-10-22:
   list when set" and requires `channelsEnabled: true`; a plugin not on it means "Claude Code starts normally but the
   channel doesn't register". It also says "Pro and Max users without an organization skip these checks entirely".
 
-**The open risk.** This host's login is `organizationType: "claude_max"` (read from `~/.claude.json`, no secret
-printed). The docs sentence above can be read as "a Max login ignores `allowedChannelPlugins`", in which case
-only Anthropic's own list applies, the aify plugin does not register, and an agent on the plugin route starts deaf
-with only a startup notice. The aify-comms channel proof (`docs/evidence/2026-10-22-channel-proof`) read the 2.1.308
+**The open risk.** This host uses an individual login without an organization. The docs sentence above can be read as
+"an individual login without an organization ignores `allowedChannelPlugins`", in which case only Anthropic's own
+list applies, the aify plugin does not register, and an agent on the plugin route starts deaf with only a startup
+notice. The aify-comms channel proof (`docs/evidence/2026-10-22-channel-proof`) read the 2.1.308
 binary and found `allowedChannelPlugins` taken with no account-type check, but ran with a fake key. The host runs
 Claude Code 2.1.307, not the 2.1.308 that was proven. Nothing here settles it: the go-live check below does.
 

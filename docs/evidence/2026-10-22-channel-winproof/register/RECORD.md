@@ -2,10 +2,10 @@
 
 ## What ran, and when
 
-One arm of `../register-probe.mjs`, `channels-aify-local`, from about 23:27:44 to 23:28:10 local time (+03:00), in
-`C:/Docker/apg-ab-arms/ws-7f2a` (marked trusted in `~/.claude.json`, no `.mcp.json`). Claude Code 2.1.307, on the
-operator's Claude Max login, with no policy written. `channels-aify-local.cmd.txt` holds the exact command and the
-environment variables removed (every AIFY_*, HERDR_* and CLAUDE*).
+One arm of `../register-probe.mjs`, `channels-aify-local`, for about 26 seconds, in `C:/Docker/apg-ab-arms/ws-7f2a`
+(marked trusted in `~/.claude.json`, no `.mcp.json`). Claude Code 2.1.307, on an individual login without an
+organization, with no policy written. `channels-aify-local.cmd.txt` holds the exact command and the environment
+variables removed (every AIFY_*, HERDR_* and CLAUDE*).
 
 - The plugin was loaded for the session only (`--plugin-dir`), with `--strict-mcp-config` and an empty
   `--mcp-config`. Its server declares the channel capability and pushes nothing. It wrote no log, so it did not
@@ -18,7 +18,9 @@ environment variables removed (every AIFY_*, HERDR_* and CLAUDE*).
 This ran before the operator answered. The answer was no host claude test now: it is tested at go-live. The second
 arm (the development-flag control) did not run.
 
-## Observed (PROVEN, `channels-aify-local.screen.txt`)
+## Observed (PROVEN)
+
+The channel lines of the startup screen. The full capture is not kept.
 
 ```
 Channels (experimental) messages from plugin:aify-channel@aify-local inject directly in this session · restart without --channels to stop
@@ -30,8 +32,9 @@ plugin:aify-channel@aify-local · not on the approved channels allowlist
 
 A `--plugin-dir` plugin registers under the marketplace `inline` (Claude created `plugins/data/aify-channel-inline`),
 not `aify-local`. So "plugin not installed" is expected, and "not on the approved channels allowlist" shows only that
-the allowlist check runs on this Max login for `aify-local`. Whether an installed `aify-local` plugin registers once
-the per-user policy lists it is untested: the go-live check in `../README.md` tests it.
+the allowlist check runs for `aify-local` on an individual login without an organization. Whether an installed
+`aify-local` plugin registers once the per-user policy lists it is untested: the go-live check in `../README.md` tests
+it.
 
 ## Files touched on the host
 
