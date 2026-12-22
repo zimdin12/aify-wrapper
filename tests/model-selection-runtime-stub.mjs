@@ -1,6 +1,6 @@
 // Executed only by model-selection-launch.test.js's sealed native-runtime replacement.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -21,30 +21,47 @@ const ownIndex = argv.indexOf("--settings");
 const own = JSON.parse(fs.readFileSync(argv[ownIndex + 1], "utf8"));
 assert.equal(Object.hasOwn(own, "modelPicker"), false);
 const fired = [], said = [], late = env.STUB_LATE_PICKER === "1";
-function fire(event) {
+// Claude Code 2.1.354 starts the PostModelSwitch hook first and writes the pick's record about 100 ms later, while the hook
+// runs. Longer here, so that a hook which looks only once has looked before it.
+const RECORD_AFTER_MS = 600;
+async function run(command, payload, during) {
+  const child = spawn(env.STUB_BASH, ["-c", command], { env, timeout: 8000 });
+  let stdout = "", stderr = ""; child.stdout.on("data", (c) => { stdout += c; }); child.stderr.on("data", (c) => { stderr += c; });
+  const ended = new Promise((resolve) => child.on("close", resolve));
+  child.stdin.end(JSON.stringify(payload));
+  if (during) { await new Promise((resolve) => setTimeout(resolve, RECORD_AFTER_MS)); during(); }
+  return { status: await ended, stdout, stderr };
+}
+async function fire(event, { prompt_id, write } = {}) {
   const commands = (parsed.hooks?.[event] || []).flatMap((group) => group.hooks || []).filter((hook) => hook.command.includes(event === "UserPromptSubmit" ? "aify-turn-start.mjs" : "aify-model-selection.mjs"));
   for (const hook of commands) {
     assert.notEqual(hook.async, true, `${event} scan must finish before the native process continues`);
-    const payload = { hook_event_name: event, session_id: session, transcript_path: transcript, source: env.STUB_FRESH_MODEL === "1" ? "startup" : "resume" };
-    const run = spawnSync(env.STUB_BASH, ["-c", hook.command], { env, encoding: "utf8", input: JSON.stringify(payload), timeout: 8000 });
-    assert.equal(run.status, 0, `${event}: ${run.stderr}`); if (!late) assert.equal(run.stdout, "", "model hooks must not inject context");
-    said.push([event, run.stdout.trim()]);
+    const payload = { hook_event_name: event, session_id: session, transcript_path: transcript, source: env.STUB_FRESH_MODEL === "1" ? "startup" : "resume", ...(prompt_id ? { prompt_id } : {}) };
+    const done = await run(hook.command, payload, write);
+    assert.equal(done.status, 0, `${event}: ${done.stderr}`); if (!late) assert.equal(done.stdout, "", "model hooks must not inject context");
+    said.push([event, done.stdout.trim()]);
     fired.push(event);
   }
 }
-function append(display) {
+function pick(display) {
   const command = { type: "user", version: "2.1.319", sessionId: session, uuid: randomUUID(), promptId: randomUUID(), timestamp: new Date().toISOString(),
     message: { role: "user", content: "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>" } };
   const done = { ...command, uuid: randomUUID(), parentUuid: command.uuid, message: { role: "user", content: `<local-command-stdout>Set model to \`${display}\` and saved as your default for new sessions</local-command-stdout>` } };
-  fs.mkdirSync(path.dirname(transcript), { recursive: true });
-  fs.appendFileSync(transcript, JSON.stringify(command) + "\n" + JSON.stringify(done) + "\n");
+  return { prompt_id: command.promptId, write() {
+    fs.mkdirSync(path.dirname(transcript), { recursive: true });
+    fs.appendFileSync(transcript, JSON.stringify(command) + "\n" + JSON.stringify(done) + "\n");
+  } };
 }
-fire("SessionStart");
+const append = (display) => pick(display).write();
+await fire("SessionStart");
 if (late) {
   const file = path.join(env.HOME, ".claude", "settings.json"), user = JSON.parse(fs.readFileSync(file, "utf8"));
   user.modelPicker.options.push({ model: "provider/c", label: "C" }); fs.writeFileSync(file, JSON.stringify(user));
-  append("C"); fire("PostModelSwitch"); append("D"); fire("PostModelSwitch"); append("E"); fire("SessionEnd");
-} else for (const [display, event] of [["A", "PostModelSwitch"], ["B", "UserPromptSubmit"], ["A", "SessionEnd"]]) { append(display); fire(event); }
+  await fire("PostModelSwitch", pick("C")); await fire("PostModelSwitch", pick("D")); append("E"); await fire("SessionEnd");
+} else {
+  await fire("PostModelSwitch", pick("A"));
+  for (const [display, event] of [["B", "UserPromptSubmit"], ["A", "SessionEnd"]]) { append(display); await fire(event); }
+}
 if (!late) append("B"); // No following native hook: the waiting launcher's EXIT drain must deliver this one.
 fs.writeFileSync(path.join(dir, "runtime-proof.json"), JSON.stringify({ fired, said, own, argv, marker: env.AIFY_MODEL_SELECTION, lifetime: env.AIFY_LIFETIME }));
 process.exit(17);

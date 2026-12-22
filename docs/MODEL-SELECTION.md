@@ -23,7 +23,9 @@ SessionStart, PostModelSwitch, SessionEnd and the turn-start hook's prompt check
 
 ### When a pick is reported
 
-PostModelSwitch follows a pick within a second, but Claude Code sends it only when the active model changes. Saving the model that is already active, for example after choosing it for the session only, sends nothing. A session-only pick and a saved one send the same event fields, so the transcript stays the only witness.
+Claude Code starts the PostModelSwitch hook before it writes the pick's record to the transcript, usually by about 100 ms. The hook therefore watches the transcript's folder, looks, and looks again after each change (`lib/look-until.mjs`). It stops at the `/model` outcome that carries the event's own `prompt_id`, saved or not, or after 2 s. The cursor lock is free while it waits. A record later than that is left for the next prompt, and is lost if the agent is killed before one.
+
+PostModelSwitch is sent only when the active model changes. Saving the model that is already active, for example after choosing it for the session only, sends nothing. A session-only pick and a saved one send the same event fields, so the transcript stays the only witness.
 
 The turn-start hook (`bin/aify-turn-start.mjs`) therefore looks at each prompt, in a worker thread of the process it already is (`lib/model-prompt-scan.mjs`):
 

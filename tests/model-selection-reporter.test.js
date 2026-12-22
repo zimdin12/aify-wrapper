@@ -6,15 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { readModelCatalog } from "../lib/model-catalog.mjs";
-import { ModelSelectionReporter, explicitLaunchModel } from "../lib/model-selection-reporter.mjs";
+import { MODEL_RECORD_WAIT_MS, ModelSelectionReporter, explicitLaunchModel } from "../lib/model-selection-reporter.mjs";
 import { filler } from "./transcript-filler.mjs";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
-function append(file, display = "A") {
-  const command = { type: "user", version: "2.1.319", sessionId: SESSION, uuid: randomUUID(), promptId: randomUUID(), timestamp: "2026-11-06T18:00:00.000Z",
+function append(file, display = "A", { promptId = randomUUID(), saved = "and saved as your default for new sessions" } = {}) {
+  const command = { type: "user", version: "2.1.319", sessionId: SESSION, uuid: randomUUID(), promptId, timestamp: "2026-11-06T18:00:00.000Z",
     message: { role: "user", content: "<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>" } };
   const done = { ...command, uuid: randomUUID(), parentUuid: command.uuid,
-    message: { role: "user", content: `<local-command-stdout>Set model to \`${display}\` and saved as your default for new sessions</local-command-stdout>` } };
+    message: { role: "user", content: `<local-command-stdout>Set model to \`${display}\` ${saved}</local-command-stdout>` } };
   fs.appendFileSync(file, JSON.stringify(command) + "\n" + JSON.stringify(done) + "\n");
 }
 async function world(t, extra = {}) {
@@ -29,7 +29,7 @@ async function world(t, extra = {}) {
   fs.writeFileSync(path.join(descriptors, "test-instance.json"), JSON.stringify({ instance: "test-instance", pid: process.pid, startedAt: new Date().toISOString(), url: "http://127.0.0.1:45678" }));
   const posted = [], logs = []; let owned = true;
   const fetchImpl = async (url, options) => { posted.push({ url: String(url), options, body: JSON.parse(options.body) }); return { ok: true }; };
-  const reporter = new ModelSelectionReporter({ env, home, owns: () => owned, managed: null, fetchImpl, log: (line) => logs.push(line),
+  const reporter = new ModelSelectionReporter({ env, home, owns: () => owned, managed: null, fetchImpl, recordWaitMs: 50, log: (line) => logs.push(line),
     folder: async () => { const dir = path.join(home, ".aify", "sessions", "test-agent"); fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); return { ok: true, dir }; }, ...extra });
   return { home, env, file, own, reporter, posted, logs, lose: () => { owned = false; }, payload: (event = "PostModelSwitch", more = {}) => ({ hook_event_name: event, session_id: SESSION, transcript_path: file, source: "startup", ...more }) };
 }
@@ -199,9 +199,9 @@ test("a pick behind more than 64 MiB of populated growth posts at its switch, no
 
 // A pick the launch's picker does not know. `reads` wraps the real reader, so a count is a count of real picker reads.
 const ROWS = [{ model: "provider/a", label: "A" }, { model: "provider/b", label: "B" }];
-async function launched(t, { argv = [], during = () => {} } = {}) {
+async function launched(t, { argv = [], during = () => {}, ...extra } = {}) {
   const told = [], reads = [];
-  const w = await world(t, { tell: (line) => told.push(line), readCatalog: (options) => { reads.push(options); if (reads.length > 1) during(w); return readModelCatalog(options); } });
+  const w = await world(t, { tell: (line) => told.push(line), readCatalog: (options) => { reads.push(options); if (reads.length > 1) during(w); return readModelCatalog(options); }, ...extra });
   await w.reporter.initialize({ claimedAgent: "test-agent", ownSettings: w.own, argv }); await w.reporter.hook(w.payload("SessionStart"));
   const settings = path.join(w.home, ".claude", "settings.json");
   return { ...w, told, reads, state: () => JSON.parse(fs.readFileSync(w.reporter.file, "utf8")), values: () => w.posted.slice(1).map((p) => p.body.value),
@@ -354,4 +354,49 @@ test("the switch hook still saves a pick a prompt has noted, and a newer pick re
 test("no claimed identity means no state creation or POST", async (t) => {
   const w = await world(t); const init = await w.reporter.initialize({ claimedAgent: "another-agent", ownSettings: w.own, argv: [] });
   assert.equal(init.ready, false); assert.equal(w.posted.length, 0); assert.equal(fs.existsSync(path.join(w.home, ".aify", "sessions")), false);
+});
+
+// Claude Code writes a switch's record while the PostModelSwitch hook runs. The hook must be running first here too.
+const own = "99999999-8888-7777-6666-555555555555", ONLY = "for this session only";
+const later = (ms, work) => new Promise((resolve) => setTimeout(() => { work(); resolve(); }, ms));
+async function waited(t, records, { ms = 250, ...options } = {}) {
+  const w = await launched(t, { recordWaitMs: undefined, ...options });
+  const from = Date.now(), hook = w.reporter.hook(w.payload("PostModelSwitch", { prompt_id: own }));
+  await later(ms, () => records(w)); await hook;
+  return { ...w, took: Date.now() - from };
+}
+const EARLY = MODEL_RECORD_WAIT_MS - 400;
+
+test("a switch saves its own pick when Claude writes the record after the hook has looked", async (t) => {
+  const w = await waited(t, ({ file }) => append(file, "B", { promptId: own }));
+  assert.deepEqual(w.values(), ["provider/b"]); assert.ok(w.took < EARLY, `it waited ${w.took} ms past its record`);
+});
+
+test("a session-only switch ends the wait as soon as it is recorded, and saves nothing", async (t) => {
+  const w = await waited(t, ({ file }) => append(file, "B", { promptId: own, saved: ONLY }));
+  assert.deepEqual(w.values(), []); assert.ok(w.took < EARLY, `it waited ${w.took} ms past its record`);
+});
+
+test("an earlier pick does not end the wait, and is reported unless the switch's own pick replaces it", async (t) => {
+  for (const [saved, expected] of [[undefined, ["provider/b"]], [ONLY, ["provider/a"]]]) {
+    const w = await waited(t, ({ file }) => { append(file, "A"); setTimeout(() => append(file, "B", { promptId: own, saved }), 250); });
+    await later(400, () => {}); assert.deepEqual(w.values(), expected, String(saved)); assert.ok(w.took >= 450 && w.took < EARLY, `${w.took} ms`);
+  }
+});
+
+test("a switch waits with the cursor lock free", async (t) => {
+  let held = null; const w = await waited(t, (at) => { held = fs.existsSync(`${at.reporter.file}.lock`); append(at.file, "B", { promptId: own }); });
+  assert.equal(held, false); assert.deepEqual(w.values(), ["provider/b"]);
+});
+
+test("a record later than the limit is left for the next prompt, which saves it", async (t) => {
+  const w = await launched(t, { recordWaitMs: 100 }), switched = w.payload("PostModelSwitch", { prompt_id: own });
+  assert.deepEqual(await w.reporter.hook(switched), { posted: false }); append(w.file, "B", { promptId: own });
+  assert.deepEqual(w.values(), []); await w.reporter.prompt(w.payload("UserPromptSubmit")); assert.deepEqual(w.values(), ["provider/b"]);
+});
+
+test("only a switch waits: a session that starts or ends with nothing to read does not", async (t) => {
+  const w = await launched(t, { recordWaitMs: undefined }), from = Date.now();
+  for (const event of ["SessionStart", "SessionEnd"]) await w.reporter.hook(w.payload(event, { prompt_id: own }));
+  await w.reporter.finish(); assert.ok(Date.now() - from < EARLY, `${Date.now() - from} ms`);
 });
