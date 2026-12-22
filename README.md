@@ -5,7 +5,7 @@ points the runtime at an MCP bridge, and execs it with your arguments forwarded.
 
 Four are here: `claude-aify`, `codex-aify`, `hermes-aify`, `pi-aify` (with `omp-aify` as an alias).
 
-Each is a template rendered at install, so a host can install a launcher without the aify-comms service;
+Each is a template rendered at install. Claude's launcher can be installed without the aify-comms service; the others need it.
 aify-comms consumes this package pinned to a commit, the one copy of the templates.
 
 The third repo is [aify-env](https://github.com/zimdin12/aify-env), which owns processes and terminals
@@ -38,7 +38,7 @@ Do not pass an endpoint, service or bridge options. The launcher adds opted-in r
 adding a service bridge, channel or service hooks of its own. Claude's user and project settings
 still apply. The wrapper's strict MCP mode, `HARNESS_MCP_COMMAND` and `--shared` require an own service.
 The installer never selects this mode automatically; use the flag again when reinstalling. The guided
-aify-env installer is unchanged.
+aify-env installer renders this Claude launcher when aify-comms is not connected, and skips the others with the reason.
 On Windows run it from Git Bash: from PowerShell or cmd a bare `bash` is WSL's, and installs into WSL instead.
 
 A source checkout fetches its pinned aify-env dependency into the checkout's `node_modules` on
