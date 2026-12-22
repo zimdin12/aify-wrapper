@@ -139,6 +139,7 @@ export class StackInstallTest {
     const first = await this.#install(profile);
     if (!this.#check("the install succeeds", first.status === 0, first.said.slice(-600)) || !this.#sound(profile, "installed")) return;
     await this.#allCommandsStart(profile, "installed");
+    if (!WINDOWS) await this.#startsThroughALink(profile);
 
     profile.use("b");
     await this.#allCommandsStart(profile, "after switching Node");
@@ -148,6 +149,15 @@ export class StackInstallTest {
     if (this.#names.includes("aify-wrapper-install")) await this.#claudeStarts(profile);
     profile.use(null);
     await this.#allCommandsStart(profile, "with no Node on PATH");
+  }
+
+  /** A link's own target is read from the folder the link is in, not from the one the user stands in. */
+  async #startsThroughALink(profile) {
+    const link = path.join(profile.root, "links", "deeper", "aify-env"); // deeper than the home folder, so that its target is wrong from there
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync(path.relative(path.dirname(link), path.join(profile.commands, "aify-env")), link);
+    const { status, stdout, stderr } = await start(link, ASK["aify-env"].args, { env: profile.env(), cwd: profile.home, timeout: 120_000 });
+    this.#check("a command starts through a relative link in another folder", status === 0 && ASK["aify-env"].says.test(stdout), `exit ${status}: ${(stderr || stdout).trim().slice(0, 300)}`);
   }
 
   /** A new claude-aify, rendered by the stack's own aify-wrapper-install, reaches a stand-in for the Claude client. */

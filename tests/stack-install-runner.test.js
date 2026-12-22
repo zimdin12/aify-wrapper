@@ -55,6 +55,7 @@ const MISTAKES = {
   "overwrites": [["files that are not ours"], /^the install stops at files that are not ours/],
   "silent-off-path": [["command folder not on PATH"], /^the install says that only the PATH step is missing/],
   "plain-error-off-path": [["command folder not on PATH"], /^the install says that only the PATH step is missing: exit 78/],
+  ...(!WINDOWS && { "link-from-here": [["switching"], /^a command starts through a relative link in another folder: exit/] }),
   ...(WINDOWS && { "rewrites-cmd": [["update while a command runs"], /^the command that ran across the update ended normally/],
     "bash-from-path": [["update while a command runs"], /^after the update: aify-wrapper-install from cmd: .*command not found/, ["aify-wrapper-install"]] }),
 };

@@ -42,7 +42,10 @@ echo %~n0: its aify-commands.paths names no program for it. Run the install agai
 exit /b 78
 `;
 const SH = `#!/bin/sh
-self=$0; while [ -h "$self" ]; do self=$(readlink "$self"); done
+self=$0
+while [ -h "$self" ]; do
+  to=$(readlink "$self"); case $to in /* | ?:*) self=$to ;; *) self=LINKFOLDER$to ;; esac
+done
 dir=$(cd "$(dirname "$self")" && pwd -P); name=$(basename "$self"); program= script=
 # Git Bash: a mount such as /tmp is not under its real parent there, so ".." needs the Windows spelling of the folder.
 command -v cygpath >/dev/null 2>&1 && dir=$(cygpath -m "$dir")
@@ -64,7 +67,7 @@ const filesOf = (name) => (WINDOWS ? [name, `${name}.cmd`] : [name]);
 function text(name, script) {
   const program = typeOf(script);
   if (fault === "node-from-path" && program === "node") return name.endsWith(".cmd") ? `@node "${script}" %*\r\n` : `#!/bin/sh\nexec node "${script.split(path.sep).join("/")}" "$@"\n`;
-  return name.endsWith(".cmd") ? CMD.replaceAll("%PROGRAM%", program).replaceAll("\n", "\r\n") : SH.replaceAll("PROGRAM", program);
+  return name.endsWith(".cmd") ? CMD.replaceAll("%PROGRAM%", program).replaceAll("\n", "\r\n") : SH.replaceAll("PROGRAM", program).replace("LINKFOLDER", fault === "link-from-here" ? "" : '$(dirname "$self")/');
 }
 
 /** The file names Windows may start for one command, ours included. */
