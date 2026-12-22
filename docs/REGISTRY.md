@@ -5,14 +5,13 @@ learns that a service exists at all.
 
 ## Who writes it, who reads it
 
-**Written by each service's installer**, one entry per service, under its own name. Installing
-aify-comms adds `aify-comms`. Installing a graph service adds that. Nothing else edits it, and no
-service touches another's entry.
+**Three programs write it, each only its own service's entry:** `aify-wrapper-connect`, from the spec a service
+serves (README, "Connecting a service"); aify-dashboard's `npm run register`; and aify-comms'
+`install.sh --standalone`. All three write through `publish` in `lib/registry-publish.mjs`: under `<registry>.lock`,
+and only when the file still holds what they read. Another service that writes its own entry has to do the same. A
+writer that ignores the lock is not kept out; the second read only detects a change made since the first.
 
-**Or by `aify-wrapper-connect`**, from the spec a service serves (README, "Connecting a service"). It writes
-the raw entry, keeping every field the spec does not name, under `<registry>.lock`, and only when the file still
-holds what it read. aify-dashboard's register uses the same publisher and is a cooperating writer. A writer
-ignoring the lock is not excluded; the CAS reread detects a change since connect's initial read.
+Connect writes the raw entry and keeps every field that the spec does not name.
 
 The publisher uses `FileLock`, with a default 10,000 ms wait and both age-based takeover thresholds disabled
 (`staleMs: Infinity`, `unreadableMs: Infinity`). Only its existing process probe's positive evidence of a dead
@@ -23,8 +22,9 @@ one merely because it is old. No new process query or identity policy is introdu
 `publish(path, candidateText, expectedHash, {waitMs})` remains asynchronous and returns the existing
 `committed`, `not-committed` or `unknown` result/detail. Its held filesystem callback is synchronous: reread/CAS,
 stage, verify the lock token immediately before rename, then rename/readback. Losing the token removes only
-that publisher's staged file and returns `not-committed`, without changing the registry. The dashboard's
-`COMMITTED`, `NOT_COMMITTED`, `publish` and `snapshot` import surface is unchanged.
+that publisher's staged file and returns `not-committed`, without changing the registry. aify-dashboard and
+aify-comms import `COMMITTED`, `NOT_COMMITTED`, `publish` and `snapshot` from that file, so a change to those names
+or to the three results breaks both.
 
 **Read by aify-wrapper at install time** to decide what to bake into each launcher, and by the host
 process runner when it starts.
