@@ -216,6 +216,7 @@ else
   # mode. The test beside this one checked `mode & 0o100` -- the OWNER's bit -- and passed on 0711.
   chmod 755 "$staged"
 fi
+_aify_launcher_sha="$(sha_of < "$staged")" || _aify_launcher_sha=""
 mv -f "$staged" "$target"
 
 # WHAT THIS LAUNCHER WAS RENDERED FROM, so `aify-wrapper-connect` can re-render it after the registry changes
@@ -225,6 +226,9 @@ mv -f "$staged" "$target"
 # named for its path: the template's sha256, its name, TARGET=<the launcher>, then every KEY=VALUE pair,
 # NUL-terminated so no value needs escaping. Registry-derived pairs are left out: connect recomputes them.
 # A host with no sha256 tool writes no record, and connect then reports the launcher stale.
+#
+# TWO FACTS ABOUT THE LAUNCHER ITSELF go with the pairs: its sha256, so a later change by hand is seen, and the native
+# spelling of WRAPPER_DIR. A re-render by an older package hands them back as pairs; they are never taken from there.
 #
 # THE TARGET IS RECORDED NATIVE. connect reads it in Node, and under git-bash the path an installer passes is
 # spelled the way that shell spells it: `/c/Users/...`, or a mount such as `/tmp/...`. Node reads either as a path
@@ -245,7 +249,10 @@ record_render() {
     umask 077
     {
       printf '%s\0' "$sha" "$_aify_template_name" "TARGET=$native"
+      [ -z "$_aify_launcher_sha" ] || printf '%s\0' "LAUNCHER_SHA256=$_aify_launcher_sha"
+      [ "$_aify_owner_native" = unavailable ] || printf '%s\0' "LAUNCHER_OWNER_ROOT=$_aify_owner_native"
       for pair in "$@"; do
+        case "$pair" in LAUNCHER_*) continue ;; esac
         # Recomputed/client-specific values are rebuilt; a transport override stays recorded.
         case "$_aify_registry_pair_categories" in
           *$'\n'"${pair%%=*} recomputed"$'\n'*|*$'\n'"${pair%%=*} client-specific"$'\n'*) ;;

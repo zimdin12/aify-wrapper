@@ -172,10 +172,17 @@ report says why.
 
 `install.sh` records what each launcher was rendered from in `launchers/` beside the registry
 (`RENDER_RECORD_DIR`, which `render.sh` honours only when a caller sets it): the template's sha256, its name, the
-launcher's path, and its pairs without those the registry decides. Nothing is added to the launcher directory,
+launcher's path, the launcher's own sha256, the native path of its aify-wrapper, and its pairs without those the
+registry decides. Nothing is added to the launcher directory,
 which is on PATH. aify-comms records normal installations too; its `--emit-wrappers`, and this installer's
 `--render-only`, do not. A launcher with no record, or one rendered from another template, is reported stale by connect and left alone,
 never re-rendered from guessed values.
+
+**After an update of the stack,** a launcher that runs a package folder the stack has replaced moves to the new one, also
+when the template changed. The re-render does this only when it is the aify-wrapper that the stack's record names now
+(`stack.json`, aify-env's `docs/STACK-INSTALL-v1.md`), so an older copy started by hand cannot take launchers back. A
+launcher that was changed by hand is reported stale and left alone. When the new template cannot be rendered, the row
+says `failed`, and the old launcher and its record stay as they are.
 
 Exit codes: 0 published, 78 refused with nothing published, 75 the publish outcome is unknown (the staged keys
 are kept, since the registry may name them).

@@ -99,7 +99,11 @@ The single literal `NAME CATEGORY` block inside that renderer defines these dist
   therefore stays in the render record and does not disappear when the service declares no transport.
 
 Common/client-derived pairs are omitted from records and recomputed on rerender; overrides retain the recorded
-fallback. Both strict category readers validate the same marked block. CLI output and NUL record format remain
+fallback. The names that start with `LAUNCHER_` in a record say something about the launcher itself, its sha256 and
+the native path of its aify-wrapper, and are never pairs. aify-env's install calls `rerenderLaunchers({ dest,
+registryPath, wrapperRoot, env })` from the aify-wrapper it has just installed, after it wrote `stack.json`, and reads the
+rows `{ name, state, detail }`, with `state` one of `re-rendered`, `stale` and `failed`
+(`tests/launchers-move-with-the-stack.test.js`). Both strict category readers validate the same marked block. CLI output and NUL record format remain
 compatible. Existing public `registry-cli.mjs` verbs are not private just because this installer's path uses fewer
 of them; comms' pinned installer also consumes fragments/fingerprint.
 
