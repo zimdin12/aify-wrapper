@@ -108,6 +108,16 @@ for (const [what, [damage, name, detail, remedy = /./]] of Object.entries(FAULTS
   });
 }
 
+test("a copy that npm left in its global folder is named with npm's own way to remove it", (t) => {
+  for (const modules of [["nvm", "node_modules"], ["lib", "node_modules"]]) { // Windows, and elsewhere for nvm/bin
+    const s = installed(t);
+    s.write(path.join(s.nvm, "aify-env"), "npm's own");
+    fs.mkdirSync(path.join(s.dir, ...modules, "aify-env"), { recursive: true });
+    const [problem, ...more] = stackProblems(s.record, { env: s.env });
+    assert.deepEqual([problem.remedy, more], ["npm uninstall -g aify-env aify-wrapper", []]);
+  }
+});
+
 test("a command folder that is not on PATH fails for every command, and names the step", (t) => {
   const s = installed(t);
   const problems = stackProblems(s.record, { env: { ...s.env, PATH: s.nvm } });
@@ -123,6 +133,22 @@ test("on Windows a file beside the command that would start instead is named", {
     assert.deepEqual(problems.map((row) => [row.name, path.extname(row.file).toLowerCase()]), [["aify-env", extension]]);
     assert.match(problems[0].remedy, /--take-over-commands/);
   }
+});
+
+test("aify-wrapper-connect uses the aify-env the record names, and never guesses past a refused record", (t) => {
+  const s = installed(t);
+  const CONNECT = fileURLToPath(new URL("../bin/aify-wrapper-connect.mjs", import.meta.url));
+  // An empty PATH: asking npm for its global root would find nothing.
+  const connect = () => spawnSync(process.execPath, [CONNECT, "aify-comms", "http://127.0.0.2:1", "--registry", path.join(s.dir, "services.json"), "--dest", s.dir],
+    { encoding: "utf8", timeout: 60_000, env: { HOME: s.dir, USERPROFILE: s.dir, LOCALAPPDATA: s.dir, XDG_DATA_HOME: s.dir, TEMP: s.dir, TMP: s.dir, TMPDIR: s.dir, PATH: s.nvm, SystemRoot: process.env.SystemRoot ?? "" } }).stderr;
+  assert.doesNotMatch(connect(), /is not installed/);
+
+  const script = s.record.commands["aify-env"].script;
+  fs.rmSync(script);
+  assert.ok(connect().includes(`aify-env is not installed (${script})`), "the recorded script is the one it looks for");
+
+  s.save("{");
+  assert.match(connect(), /stack\.json is refused: it is not valid JSON/);
 });
 
 /** The check itself, on the throwaway stack and an empty launcher folder. */

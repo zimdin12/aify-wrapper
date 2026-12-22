@@ -16,6 +16,7 @@ import { Refused, aifyEnvTools, connect } from "../lib/connect.mjs";
 import { credentialFromBytes } from "../lib/credential-file.mjs";
 import { deliverConnectRecord, reportFileProblem } from "../lib/connect-report.mjs";
 import { npmCliBeside, npmTool } from "../lib/package-install.mjs";
+import { readStackRecord, stackRoot } from "../lib/stack-install.mjs";
 
 const EXIT_REFUSED = 78;
 const EXIT_UNKNOWN = 75;
@@ -29,7 +30,15 @@ if (args.problem) {
 const [name, endpoint] = args.positional;
 const home = os.homedir();
 
-/** npm's global root, where aify-env is installed; asked of npm only when not given. */
+/** aify-env's program: the one given, else the one the stack's record names, else the one in npm's global root. */
+function aifyEnvProgram() {
+  if (args.aifyEnv) return args.aifyEnv;
+  const stack = args.npmRoot ? { state: "none" } : readStackRecord(stackRoot({ home }));
+  if (stack.state === "refused") throw new Refused(`${stack.file} is refused: ${stack.problem}`);
+  return stack.record?.commands["aify-env"]?.script ?? path.join(npmRoot(), "aify-env", "bin", "aify-env.mjs");
+}
+
+/** npm's global root; asked of npm only when not given. */
 function npmRoot() {
   if (args.npmRoot) return args.npmRoot;
   const run = spawnSync("npm", ["root", "-g"], { encoding: "utf8", shell: process.platform === "win32", timeout: 60_000 });
@@ -51,7 +60,7 @@ try {
   for (const [field, file] of Object.entries(args.secretFiles)) secrets[field] = readKeyFile(file);
   for (const [field, value] of Object.entries(secrets)) if (!value) throw new Refused(`the ${field} key supplied is empty`);
 
-  const aifyEnvBin = args.aifyEnv || path.join(npmRoot(), "aify-env", "bin", "aify-env.mjs");
+  const aifyEnvBin = aifyEnvProgram();
   if (!fs.existsSync(aifyEnvBin)) throw new Refused(`aify-env is not installed (${aifyEnvBin}); install it before connecting a service`);
   const npmCli = args.npmCli || npmCliBeside(process.execPath);
   const catalogue = JSON.parse(fs.readFileSync(path.join(WRAPPER_ROOT, "lib", "artifact-catalogue.json"), "utf8"));
