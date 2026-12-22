@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TEMPLATE = fs.readFileSync(path.join(ROOT, "wrappers", "hermes-aify.sh.in"), "utf8");
-const loopLines = TEMPLATE.split("\n").filter((line) => /^\s*nohup node "\$AIFY_HERMES_MANAGED_HOST_JS" run /.test(line));
+const loopLines = TEMPLATE.split("\n").filter((line) => /^\s*nohup "\$\{AIFY_NODE:-node\}" "\$AIFY_HERMES_MANAGED_HOST_JS" run /.test(line));
 
 test("CONTROL: the launcher starts the delivery loop on exactly one line", () => {
   assert.equal(loopLines.length, 1, loopLines.join("\n"));

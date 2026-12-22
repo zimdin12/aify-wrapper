@@ -34,6 +34,18 @@ test("THE AGENT ID IS MATCHED WHOLE, the nohup parent stands for its child, and 
   // A TUI is the lease's to end with its launch; one nothing launched for the agent is left alone (operator's ruling).
 });
 
+test("a loop started on the stack's own Node, by its full path, is found, its nohup parent too", () => {
+  const node = '"C:/Users/a b/AppData/Local/aify/node/22.23.4/node.exe"';
+  const table = new Map([
+    row(1, 0, 0, "init"),
+    row(10, 1, 100, `"C:\\Program Files\\Git\\usr\\bin\\nohup.exe" ${node} ${LOOP} pc`),
+    row(11, 10, 110, `${node} ${LOOP} pc`),
+    row(20, 1, 100, `/home/a/.local/share/aify/node/22.23.4/bin/node ${LOOP} pc`),
+    row(30, 1, 100, `${node} ${LOOP} pc-other-agent`),
+  ]);
+  assert.deepEqual(priorHermesRuns(table, { agentId: "pc", self: 1 }), [10, 20]);
+});
+
 test("THIS LAUNCH'S OWN LOOP, everything it started, and the launcher's own ancestry are never taken", () => {
   const table = new Map([
     row(1, 0, 0, "init"),
