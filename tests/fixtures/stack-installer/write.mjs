@@ -89,7 +89,9 @@ if (!fs.existsSync(use)) {
   fs.copyFileSync(process.execPath, node);
   await cp(npm, WINDOWS ? path.join(path.dirname(node), "node_modules", "npm") : path.join(path.dirname(node), "..", "lib", "node_modules", "npm"), { recursive: true });
 }
-const bash = WINDOWS ? path.join(process.env.PATH.split(";").find((dir) => fs.existsSync(path.join(dir, "bash.exe")) && dir.toLowerCase().includes("usr")), "bash.exe") : "/bin/bash";
+// Git's bin/bash.exe puts Git's programs on PATH itself. The first bash on PATH in Git Bash is usr/bin/bash.exe, which does not.
+const gitUsrBin = WINDOWS && process.env.PATH.split(";").find((dir) => fs.existsSync(path.join(dir, "bash.exe")) && dir.toLowerCase().includes("usr"));
+const bash = !WINDOWS ? "/bin/bash" : fault === "bash-from-path" ? path.join(gitUsrBin, "bash.exe") : path.resolve(gitUsrBin, "..", "..", "bin", "bash.exe");
 const local = (file) => (WINDOWS && path.parse(file).root.toLowerCase() !== path.parse(commands).root.toLowerCase() ? file.split(path.sep).join("/") : relative(file));
 const pathsFile = path.join(commands, "aify-commands.paths");
 replace(pathsFile, `node=${local(use)}\nbash=${local(bash)}\n${Object.entries(programs).map(([name, [, script]]) => `${name}=${local(script)}\n`).join("")}`);

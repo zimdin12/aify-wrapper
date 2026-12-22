@@ -44,17 +44,23 @@ test("a correct installer passes every check of every part", async () => {
   assert.ok(ran > 40, `only ${ran} checks ran`);
 });
 
+// In the part that does not also render a launcher.
+test("a correct installer's bash command starts from every shell", async () => {
+  assert.deepEqual((await failures(null, ["update while a command runs"], ["aify-wrapper-install"])).failed, []);
+});
+
 const MISTAKES = {
   "node-from-path": [["switching"], /^installed: aify-env from .*not on the stack's own copy/],
   "keeps-node": [["update while a command runs"], /^the update moved the stack to the Node that is active now/],
   "overwrites": [["files that are not ours"], /^the install stops at files that are not ours/],
   "silent-off-path": [["command folder not on PATH"], /^the install says that only the PATH step is missing/],
   "plain-error-off-path": [["command folder not on PATH"], /^the install says that only the PATH step is missing: exit 78/],
-  ...(WINDOWS && { "rewrites-cmd": [["update while a command runs"], /^the command that ran across the update ended normally/] }),
+  ...(WINDOWS && { "rewrites-cmd": [["update while a command runs"], /^the command that ran across the update ended normally/],
+    "bash-from-path": [["update while a command runs"], /^after the update: aify-wrapper-install from cmd: .*command not found/, ["aify-wrapper-install"]] }),
 };
-for (const [fault, [parts, expected]] of Object.entries(MISTAKES)) {
+for (const [fault, [parts, expected, names]] of Object.entries(MISTAKES)) {
   test(`an installer that makes the mistake ${fault} is caught`, async () => {
-    const { failed } = await failures(fault, parts);
+    const { failed } = await failures(fault, parts, names);
     assert.ok(failed.some((row) => expected.test(row)), failed.join("\n") || "every check passed");
   });
 }

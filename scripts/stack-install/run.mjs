@@ -41,6 +41,9 @@ const SHELLS = WINDOWS
   ? { cmd: (words) => ["cmd.exe", ["/d", "/c", ...words]], powershell: (words) => ["powershell.exe", ["-NoProfile", "-Command", `${words.join(" ")}; exit $LASTEXITCODE`]], bash: (words) => ["bash.exe", ["-c", words.join(" ")]] }
   : { sh: (words) => ["/bin/sh", ["-c", words.join(" ")]], bash: (words) => ["/bin/bash", ["-c", words.join(" ")]] };
 
+/** The shells a user can open without any of Git's folders on PATH, so a command may not count on them there. */
+const WITHOUT_GIT = ["cmd", "powershell"];
+
 export class StackInstallTest {
   #installer; #installerArgs; #installerEnv; #nodes; #names; #guard; #say;
   #parts = {
@@ -115,7 +118,7 @@ export class StackInstallTest {
     const log = path.join(profile.root, `probe-${name}-${shell}.jsonl`);
     fs.rmSync(log, { force: true });
     const [program, args] = words([name, ...ASK[name].args]);
-    const ran = await start(program, args, { env: { ...profile.env(), AIFY_STACK_PROBE_LOG: log }, cwd: profile.home, timeout: 120_000 });
+    const ran = await start(program, args, { env: { ...profile.env({ gitOnPath: !WITHOUT_GIT.includes(shell) }), AIFY_STACK_PROBE_LOG: log }, cwd: profile.home, timeout: 120_000 });
     if (ran.status !== (ASK[name].status ?? 0) || !ASK[name].says.test(ran.stdout + ran.stderr)) return `exit ${ran.status}: ${(ran.stderr || ran.stdout).trim().slice(0, 300)}`;
     const rows = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
     const own = command.type === "bash" || rows.some((row) => sameFile(row.script, command.script) && sameFile(row.exec, record.node.path));

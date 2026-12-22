@@ -43,12 +43,13 @@ export function refusals({ root, env, system, names, protect = protectedFolders(
   return found;
 }
 
+/** The folders every shell has, and on Windows Git's own, which only Git Bash is sure to have. */
 function systemFolders() {
-  if (!WINDOWS) return ["/usr/bin", "/bin"];
+  if (!WINDOWS) return { always: ["/usr/bin", "/bin"], git: [] };
   const windows = process.env.SystemRoot;
   const git = spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout.trim(); // <Git>/mingw64/libexec/git-core
   const gitRoot = path.resolve(git, "..", "..", "..");
-  return [path.join(gitRoot, "usr", "bin"), path.join(gitRoot, "cmd"), path.join(windows, "System32"), path.join(windows, "System32", "WindowsPowerShell", "v1.0"), windows];
+  return { git: [path.join(gitRoot, "usr", "bin"), path.join(gitRoot, "cmd")], always: [path.join(windows, "System32"), path.join(windows, "System32", "WindowsPowerShell", "v1.0"), windows] };
 }
 
 export class SealedProfile {
@@ -67,7 +68,8 @@ export class SealedProfile {
     this.nvm = path.join(this.root, "nvm");
     this.current = path.join(this.nvm, "current");
     this.hold = path.join(this.root, "hold");
-    this.system = systemFolders();
+    this.folders = systemFolders();
+    this.system = [...this.folders.git, ...this.folders.always];
     for (const dir of [this.commands, this.nvm, path.join(this.root, "tmp"), path.join(this.home, "AppData", "Local"), path.join(this.home, "AppData", "Roaming")]) fs.mkdirSync(dir, { recursive: true });
   }
 
@@ -87,12 +89,12 @@ export class SealedProfile {
 
   remove(label) { fs.rmSync(path.join(this.nvm, label), { recursive: true }); }
 
-  env({ commandsOnPath = true } = {}) {
+  env({ commandsOnPath = true, gitOnPath = true } = {}) {
     const local = path.join(this.home, "AppData", "Local"), tmp = path.join(this.root, "tmp");
     return {
       HOME: this.home, TMPDIR: tmp, TEMP: tmp, TMP: tmp, npm_config_cache: path.join(this.root, "npm-cache"),
       npm_config_userconfig: path.join(this.home, ".npmrc"), npm_config_update_notifier: "false", GIT_TERMINAL_PROMPT: "0",
-      PATH: [this.bin, ...(commandsOnPath ? [this.commands] : []), ...this.system].join(path.delimiter),
+      PATH: [this.bin, ...(commandsOnPath ? [this.commands] : []), ...(gitOnPath ? this.folders.git : []), ...this.folders.always].join(path.delimiter),
       AIFY_ENV_ENDPOINT: "http://127.0.0.2:1", // nobody listens there: the running aify-env is never asked anything
       AIFY_STACK_PROBE_HOLD: this.hold,
       NODE_OPTIONS: `--import=${pathToFileURL(path.join(this.root, "guard.mjs")).href}`,
