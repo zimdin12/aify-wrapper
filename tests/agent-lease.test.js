@@ -950,9 +950,9 @@ test("isAlive reads EPERM as alive, a Linux zombie or a missing /proc entry as g
   assert.equal(isAlive(12, { platform: "linux", kill: () => true, readFile: () => { throw new Error("ENOENT"); } }), false);
   assert.equal(parseLinuxState("1 (a) b) R 0"), "R");
   assert.equal(isAlive(0), false);
-  const t = Date.now();
+  const t = performance.now();
   sleepMs(20);
-  assert.ok(Date.now() - t >= 15);
+  assert.ok(performance.now() - t >= 15);
 });
 
 test("CLI: 75 means refused, and every failure of the helper itself exits 0 with a warning", () => {

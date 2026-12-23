@@ -20,7 +20,8 @@ function counted() {
   } };
 }
 const after = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function timed(work) { const from = Date.now(), found = await work; return { found, ms: Date.now() - from }; }
+/** By the monotonic clock: the wall clock can be set back during a wait, and the wait then reads shorter than it was. */
+async function timed(work) { const from = performance.now(), found = await work; return { found, ms: Math.round(performance.now() - from) }; }
 
 test("a file written after the first look is found by its change, well inside the limit, and the watch is closed", async (t) => {
   const { file } = place(t), { seen, watch } = counted(); let looks = 0;

@@ -397,9 +397,9 @@ const picked = { promptId: own, typed: "" };
 const later = (ms, work) => new Promise((resolve) => setTimeout(() => { work(); resolve(); }, ms));
 async function waited(t, records, { ms = 250, ...options } = {}) {
   const w = await launched(t, { recordWaitMs: undefined, ...options });
-  const from = Date.now(), hook = w.reporter.hook(w.payload("PostModelSwitch", ownEvent));
+  const from = performance.now(), hook = w.reporter.hook(w.payload("PostModelSwitch", ownEvent));
   await later(ms, () => records(w)); await hook;
-  return { ...w, took: Date.now() - from };
+  return { ...w, took: Math.round(performance.now() - from) };
 }
 const EARLY = MODEL_RECORD_WAIT_MS - 400;
 
