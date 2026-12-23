@@ -1,0 +1,5 @@
+# Every clone gets the committed bytes, also with Git for Windows' default of CRLF: aify-env's install compares a linked
+# checkout file by file with the tested package.
+* text=auto eol=lf
+# Recorded output keeps the line endings it had.
+docs/evidence/** -text
