@@ -507,6 +507,8 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ]; then
   # (the wrapper runs in the agent's working directory).
   export AIFY_AGENT_CWD="${AIFY_AGENT_CWD:-$PWD}"
 fi
+# Where the TUI writes the session it has open, for the delivery loop and the in-session bridge; a Reset clears it below.
+HERMES_AIFY_ACTIVE_SESSION_FILE="${TMPDIR:-/tmp}/aify-hermes-active-${HERMES_AIFY_AGENT_ID:-}.json"
 # LOCAL PATCH (temporary, until upstream): a dashboard Reset sets AIFY_HERMES_FRESH_CONTEXT=1 but this
 # launcher never read it, so a Reset resumed the old (often dead) session. Mint an id hermes has never
 # seen -- a missing --resume id makes hermes start a NEW session under it -- and drop the session marker
@@ -515,7 +517,7 @@ if [ "${AIFY_HERMES_FRESH_CONTEXT:-}" = "1" ]; then
   HERMES_SESSION_HANDLE="$(date -u +%Y%m%d_%H%M%S)_$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
   HERMES_EXPLICIT_SESSION_HANDLE="true"
   # Clear this lifetime's markers before the triad starts, preserving the port allocation.
-  node "$AIFY_WRAPPER_DIR_FWD/bin/aify-hermes-fresh-markers.mjs" "@@HERMES_STDIO_DIR@@" "$HERMES_AIFY_AGENT_ID"
+  node "$AIFY_WRAPPER_DIR_FWD/bin/aify-hermes-fresh-markers.mjs" "@@HERMES_STDIO_DIR@@" "$HERMES_AIFY_AGENT_ID" "$HERMES_AIFY_ACTIVE_SESSION_FILE"
   echo "[hermes-aify] fresh context requested: starting a NEW hermes session '$HERMES_SESSION_HANDLE' for agent '${HERMES_AIFY_AGENT_ID:-}'." >&2
 fi
 if [ "$HERMES_EXPLICIT_SESSION_HANDLE" = "true" ] && [ -n "$HERMES_SESSION_HANDLE" ]; then
@@ -740,7 +742,6 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ] && [ ${#HERMES_ARGS[@]} -eq 0 ] && [ "$HERMES_
   # the writer (TUI/gateway host) and the reader (bridge) agree. Use the marker tmp dir
   # (TEMP||TMP||os.tmpdir(), == ${TMPDIR:-/tmp} here). Exported BEFORE the gateway step and
   # the TUI exec so the gateway host, the exec'd TUI, and the MCP child all inherit it.
-  HERMES_AIFY_ACTIVE_SESSION_FILE="${TMPDIR:-/tmp}/aify-hermes-active-$HERMES_AIFY_AGENT_ID.json"
   export HERMES_TUI_ACTIVE_SESSION_FILE="$HERMES_AIFY_ACTIVE_SESSION_FILE"
   export AIFY_HERMES_ACTIVE_SESSION_FILE="$HERMES_AIFY_ACTIVE_SESSION_FILE"
   # (2) Hidden gateway host → capture {port,token,wsUrl} as ONE JSON line. Its lease is only one this launch's claim won: an inherited one is another agent's.
@@ -835,10 +836,11 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ] && [ ${#HERMES_ARGS[@]} -eq 0 ] && [ "$HERMES_
   # one. It writes the id it found to the saved id and to the active-session file, so the TUI, the delivery loop and the
   # bridge agree. An EMPTY answer means a fresh session: it also clears a saved id the gateway no longer has, and an id
   # kept here from before that answer would resume the dead one. Best-effort: a failed call starts fresh.
+  # It says on stderr why a session starts fresh, so that is not hidden; only stdout is the answer.
   # An explicit operator `--resume <id>` wins and is not asked about here.
   HERMES_RESUME_REAL_ID=""
   if [ "$HERMES_EXPLICIT_SESSION_HANDLE" != "true" ]; then
-    HERMES_RESUME_REAL_ID="$(node "$AIFY_HERMES_MANAGED_HOST_JS" resolve-session "$HERMES_AIFY_AGENT_ID" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    HERMES_RESUME_REAL_ID="$(node "$AIFY_HERMES_MANAGED_HOST_JS" resolve-session "$HERMES_AIFY_AGENT_ID" | head -n1 | tr -d '[:space:]' || true)"
   fi
   # `--resume` MUST precede the operator's passthrough flags.
   if [ "$HERMES_EXPLICIT_SESSION_HANDLE" = "true" ] && [ -n "$HERMES_SESSION_HANDLE" ]; then
@@ -855,7 +857,7 @@ if [ -n "$HERMES_AIFY_AGENT_ID" ] && [ ${#HERMES_ARGS[@]} -eq 0 ] && [ "$HERMES_
     # strands the console (the repeated-restart incident). A flaky/absent gateway
     # returns the id unchanged, preserving operator intent. (The bridge ALSO sees
     # AIFY_EXPLICIT_SESSION_HANDLE=true + AIFY_SESSION_HANDLE=<id> as a fallback.)
-    HERMES_EXPLICIT_RESOLVED="$(node "$AIFY_HERMES_MANAGED_HOST_JS" resolve-session "$HERMES_AIFY_AGENT_ID" --explicit "$HERMES_SESSION_HANDLE" 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+    HERMES_EXPLICIT_RESOLVED="$(node "$AIFY_HERMES_MANAGED_HOST_JS" resolve-session "$HERMES_AIFY_AGENT_ID" --explicit "$HERMES_SESSION_HANDLE" | head -n1 | tr -d '[:space:]' || true)"
     # FIX SET A1: run as a CHILD (not exec) so the EXIT/INT/TERM trap reaps the
     # delivery loop (and its gateway host) when the TUI closes.
     if [ -n "$HERMES_EXPLICIT_RESOLVED" ]; then

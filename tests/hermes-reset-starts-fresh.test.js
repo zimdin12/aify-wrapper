@@ -98,7 +98,7 @@ for (const [fresh, failure] of [[true, ""], [false, ""], [true, "import"], [true
       });
       assert.equal(result.status, 0, result.stderr);
       assert.doesNotMatch(result.stderr, /FORBIDDEN/, "cleanup must not spawn or use the network");
-      const warnings = result.stderr.split("\n").filter(line => line.startsWith("[hermes-aify] WARN:"));
+      const warnings = result.stderr.split("\n").filter(line => line.startsWith("[hermes-aify] WARN: could not clear")); // a checkout without its packages also cannot keep the old id
       assert.equal(warnings.length, failure ? 1 : 0, result.stderr);
       if (failure) {
         assert.ok(warnings[0].startsWith(`[hermes-aify] WARN: could not clear ${target}'s markers: `));
@@ -122,3 +122,31 @@ for (const [fresh, failure] of [[true, ""], [false, ""], [true, "import"], [true
     }
   });
 }
+
+// The bridge is a stand-in here: what it does with the id is its own test's; which files it is given, and when, is ours.
+for (const [name, body, says] of [
+  ["keeps the old id first", (log) => `export function leaveOwnSession(agent, where) { fs.writeFileSync(${log}, JSON.stringify({ agent, ...where, marker: fs.existsSync(where.tempDir + "/aify-hermes-session-probe") })); return "KEPT"; }`, /old session is kept in KEPT/],
+  ["still clears the markers when the id cannot be kept", () => 'export function leaveOwnSession() { throw new Error("disk\\nfull"); }', /WARN: the id of probe's old session could not be kept: disk full/],
+  ["does as before with a bridge that cannot keep it", () => "export const other = 1;", null],
+]) test(`a Reset ${name}`, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fresh-keep-")), at = (file) => path.join(dir, file);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(at("package.json"), '{"type":"module"}');
+  fs.writeFileSync(at("hermes-endpoint.js"), "export const sanitizeAgentId = (id) => id;\n");
+  fs.writeFileSync(at("hermes-active-session.mjs"), `import fs from "node:fs";\n${body(JSON.stringify(at("asked")))}\n`);
+  fs.writeFileSync(at("aify-hermes-session-probe"), "old");
+  const run = spawnSync(process.execPath, [path.join(ROOT, "bin/aify-hermes-fresh-markers.mjs"), dir, "probe", at("active.json")],
+    { encoding: "utf8", windowsHide: true, env: { ...process.env, TEMP: dir, TMP: dir, TMPDIR: dir } });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(fs.existsSync(at("aify-hermes-session-probe")), false, "the Reset did not clear the marker");
+  if (says) assert.match(run.stderr, says); else assert.equal(run.stderr, "");
+  if (fs.existsSync(at("asked"))) assert.deepEqual(JSON.parse(fs.readFileSync(at("asked"), "utf8")), { agent: "probe", activeSessionFile: at("active.json"), tempDir: dir, marker: true });
+  else assert.notEqual(says?.source.includes("KEPT"), true, "the bridge was never asked");
+});
+
+test("the Reset names the active-session file the TUI is given later", () => {
+  const named = [...TEMPLATE.matchAll(/HERMES_AIFY_ACTIVE_SESSION_FILE=/g)].length;
+  assert.equal(named, 1, "one place says where that file is");
+  assert.match(TEMPLATE, /aify-hermes-fresh-markers\.mjs" "@@HERMES_STDIO_DIR@@" "\$HERMES_AIFY_AGENT_ID" "\$HERMES_AIFY_ACTIVE_SESSION_FILE"/);
+  assert.match(TEMPLATE, /export HERMES_TUI_ACTIVE_SESSION_FILE="\$HERMES_AIFY_ACTIVE_SESSION_FILE"/);
+});
