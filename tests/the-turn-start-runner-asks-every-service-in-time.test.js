@@ -181,7 +181,7 @@ test("PREPARATION SPENDS THE SAME DEADLINE: a slow key read leaves less for its 
   const after = await service(t, answer("TOO LATE TO ASK"));
   const keys = { fast: KEY, late: new Promise((resolve) => setTimeout(() => resolve(KEY), 400)), hung: new Promise(() => {}),
     after: new Promise((resolve) => setTimeout(() => resolve(KEY), 600)) };
-  const window = due(500);
+  const window = due(500), from = performance.now();
   const result = await runTurnStart({ request: REQUEST, fetchImpl: fetch, ...window, keyFor: (ref) => keys[ref], targets: [
     { service: "fast", url: `${fast.endpoint}/t`, budgetMs: 1500, credentialRef: "fast" },
     // Its key arrives at 400 ms, so 100 ms remain for a service that answers in 200: it is cut, not given a fresh budget.
@@ -191,7 +191,7 @@ test("PREPARATION SPENDS THE SAME DEADLINE: a slow key read leaves less for its 
     // Its key arrives after the due time: it is never sent a request, even once the key is in hand.
     { service: "after", url: `${after.endpoint}/t`, budgetMs: 1500, credentialRef: "after" },
   ] });
-  const closedAt = Date.now() - window.startedAt;
+  const closedAt = Math.round(performance.now() - from);
   assert.equal(result.text, "FAST RULE");
   assert.deepEqual(result.outcomes.map((o) => [o.service, o.reason]), [["fast", ""], ["late", "timeout"], ["hung", "timeout"], ["after", "timeout"]]);
   assert.equal(hung.seen.length, 0);
