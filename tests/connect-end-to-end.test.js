@@ -223,6 +223,23 @@ test("MANIFEST: files on disk the manifest does not list are reported, not faile
   }
 });
 
+test("TEMPORARY FOLDER: connect leaves none behind when it fetched no artifact, whether it connects or refuses", async () => {
+  const host = makeHost(), temp = path.join(host.home, "temp"), env = { TMPDIR: temp, TEMP: temp, TMP: temp };
+  fs.mkdirSync(temp);
+  const spec = commsSpec(host), service = await startService({ spec });
+  try {
+    const connected = await runConnect(host, ["aify-comms", service.url, "--key-file", host.keyFile(KEY), ...approvals(spec)], { env });
+    assert.equal(connected.status, 0, connected.stderr);
+    assert.deepEqual(fs.readdirSync(temp), []);
+    const refused = await runConnect(host, ["aify-comms", service.url, "--key-file", host.keyFile("not-the-key", "wrong"), ...approvals(spec)], { env });
+    assert.equal(refused.status, 78);
+    assert.match(refused.stderr, /answered 401 to the key/, "it got as far as the service");
+    assert.deepEqual(fs.readdirSync(temp), []);
+  } finally {
+    await service.close();
+  }
+});
+
 test("NO REPLACEMENT ON FAILURE: a wrong key on reconnect leaves the registry, its reference and the launchers as they were", async () => {
   const host = makeHost();
   const spec = commsSpec(host);

@@ -68,6 +68,9 @@ try {
   // Refused before anything is staged or published, never after a commit it would then misreport.
   const reportProblem = args.reportFile ? reportFileProblem(args.reportFile) : "";
   if (reportProblem) throw new Refused(reportProblem);
+  const stagingDir = fs.mkdtempSync(path.join(os.tmpdir(), "aify-connect-fetched-"));
+  // rmdir takes only an empty folder: a served artifact stays where the report says it is.
+  process.on("exit", () => { try { fs.rmdirSync(stagingDir); } catch { /* it holds a download */ } });
   const report = await connect({
     name,
     endpoint,
@@ -93,7 +96,7 @@ try {
       return npmTool(npmCli, env, Refused)(npmArgs);
     },
     execPath: process.execPath.split(path.sep).join("/"),
-    stagingDir: fs.mkdtempSync(path.join(os.tmpdir(), "aify-connect-fetched-")),
+    stagingDir,
     wrapperRoot: WRAPPER_ROOT,
     env: process.env,
   });
