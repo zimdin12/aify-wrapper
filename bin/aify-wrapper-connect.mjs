@@ -30,12 +30,17 @@ if (args.problem) {
 const [name, endpoint] = args.positional;
 const home = os.homedir();
 
-/** aify-env's program: the one given, else the one the stack's record names, else the one in npm's global root. */
-function aifyEnvProgram() {
-  if (args.aifyEnv) return args.aifyEnv;
-  const stack = args.npmRoot ? { state: "none" } : readStackRecord(stackRoot({ home }));
+/** --aify-env and --npm-root select Env's program, not the Node that future sessions will use. */
+function programs() {
+  const stack = readStackRecord(stackRoot({ home }));
   if (stack.state === "refused") throw new Refused(`${stack.file} is refused: ${stack.problem}`);
-  return stack.record?.commands["aify-env"]?.script ?? path.join(npmRoot(), "aify-env", "bin", "aify-env.mjs");
+  const node = stack.record?.node.path ?? process.execPath;
+  if (stack.record && !fs.statSync(node, { throwIfNoEntry: false })?.isFile()) {
+    throw new Refused(`the recorded Node is missing: ${node}. Run aify-env install again.`);
+  }
+  const installed = args.npmRoot ? undefined : stack.record?.commands["aify-env"]?.script;
+  const aifyEnvBin = args.aifyEnv || installed || path.join(npmRoot(), "aify-env", "bin", "aify-env.mjs");
+  return { aifyEnvBin, serverNode: node.split(path.sep).join("/") };
 }
 
 /** npm's global root; asked of npm only when not given. */
@@ -60,7 +65,7 @@ try {
   for (const [field, file] of Object.entries(args.secretFiles)) secrets[field] = readKeyFile(file);
   for (const [field, value] of Object.entries(secrets)) if (!value) throw new Refused(`the ${field} key supplied is empty`);
 
-  const aifyEnvBin = aifyEnvProgram();
+  const { aifyEnvBin, serverNode } = programs();
   if (!fs.existsSync(aifyEnvBin)) throw new Refused(`aify-env is not installed (${aifyEnvBin}); install it before connecting a service`);
   const npmCli = args.npmCli || npmCliBeside(process.execPath);
   const catalogue = JSON.parse(fs.readFileSync(path.join(WRAPPER_ROOT, "lib", "artifact-catalogue.json"), "utf8"));
@@ -95,7 +100,7 @@ try {
       const env = localGit ? { ...process.env, GIT_ALLOW_PROTOCOL: "file" } : process.env;
       return npmTool(npmCli, env, Refused)(npmArgs);
     },
-    execPath: process.execPath.split(path.sep).join("/"),
+    execPath: serverNode,
     stagingDir,
     wrapperRoot: WRAPPER_ROOT,
     env: process.env,
