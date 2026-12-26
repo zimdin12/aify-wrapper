@@ -1,5 +1,5 @@
 // A resume handle reaches the runtime only when the runtime can resume it: claude keeps a session id that has a
-// transcript under ~/.claude/projects and clears one that has none, and codex resumes a thread it finds under
+// transcript in the selected profile, refuses a missing typed id and clears a stale default. Codex resumes a thread under
 // CODEX_HOME and starts fresh, saying so, when it finds none. And the agent lookup a bare handle triggers never stops
 // a launch: a lookup that fails leaves the session anonymous, said out loud, and the runtime still starts.
 
@@ -21,16 +21,18 @@ const FAILING_LOOKUP = [
 const codexSession = { [`codex-home/sessions/${KNOWN}.jsonl`]: "{}\n" };
 const codexHome = ({ dir }) => `${dir}/codex-home`;
 
-test("claude-aify: a --resume id with a transcript is resumed, and one without is cleared, saying so", () => {
+test("claude-aify: a typed --resume id requires a transcript in the selected profile", () => {
   const kept = launch("claude", ["--aify-agent", "a", "--resume", KNOWN]);
   assert.equal(kept.run.status, 0, kept.run.stderr);
   assert.deepEqual(kept.args.slice(kept.args.indexOf("--resume"), kept.args.indexOf("--resume") + 2), ["--resume", KNOWN], `${kept.args}`);
   assert.equal(kept.started.CLAUDE_SESSION_ID, KNOWN);
-  const stale = launch("claude", ["--aify-agent", "a", "--resume", STALE]);
-  assert.equal(stale.run.status, 0, stale.run.stderr);
-  assert.match(stale.run.stderr, new RegExp(`'${STALE}' has no transcript`));
-  assert.deepEqual(stale.args.filter((a) => a === "--resume" || a === STALE), [], `${stale.args}`);
-  assert.equal(stale.started.CLAUDE_SESSION_ID, undefined);
+  const stale = launch("claude", ["--resume", KNOWN], { env: { CLAUDE_CONFIG_DIR: ({ home }) => `${home}/separate profile` } });
+  assert.equal(stale.run.status, 78, stale.run.stderr);
+  assert.ok(stale.run.stderr.includes(KNOWN));
+  assert.ok(stale.run.stderr.replaceAll("\\", "/").includes(`${stale.home.replaceAll("\\", "/")}/separate profile/projects`));
+  assert.match(stale.run.stderr, /claude --resume.*list/i);
+  assert.deepEqual(stale.started, {});
+  assert.deepEqual(stale.asked, []);
 });
 
 test("claude-aify: an inherited CLAUDE_SESSION_ID with a transcript is handed on, and one without is cleared", () => {

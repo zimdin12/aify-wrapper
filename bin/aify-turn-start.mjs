@@ -52,13 +52,17 @@ function readHookInput() {
 
 async function main() {
   const agentId = String(process.env.AIFY_AGENT_ID || "").trim();
-  if (!agentId) return "";
+  const missing = process.env.AIFY_CLAUDE_MISSING_TRANSCRIPT === "1";
+  if (!agentId && !missing) return "";
   const wslPending = byDue(new WslFactsReader({ platform: process.platform, readFile: fs.promises.readFile }).read().catch(() => null), null);
   const input = await readHookInput();
   const sessionKey = typeof input?.session_id === "string" ? input.session_id : "";
   if (!sessionKey) return "";
   // A Codex subagent's turn, the only one that carries agent_id: its parent's turn already carried the rules.
   if (typeof input.agent_id === "string") return "";
+  const fallback = missing && input.hook_event_name === "SessionStart" && input.source === "startup"
+    ? "The saved Claude session has no local transcript. This is a fresh conversation, not a resume." : "";
+  if (!agentId) return hookOutput(fallback, "SessionStart", fallback);
   // The context room is read beside the services, under the same due time; it never changes what they said. A Claude
   // session's own count is used when there is one.
   modelScan = modelPromptScan(input);
@@ -68,7 +72,8 @@ async function main() {
   const room = claudeRoom || envRoom;
   // The brief is ready. A scan still running gets a moment, or fast services would cut every one short; then it is left.
   const notice = await Promise.race([modelScan.line, new Promise((resolve) => setTimeout(resolve, Math.min(MODEL_SCAN_GRACE_MS, Math.max(0, remaining())), ""))]);
-  return hookOutput([added, room].filter(Boolean).join("\n\n"), input.hook_event_name === "SessionStart" ? "SessionStart" : "UserPromptSubmit", notice);
+  return hookOutput([fallback, added, room].filter(Boolean).join("\n\n"), input.hook_event_name === "SessionStart" ? "SessionStart" : "UserPromptSubmit",
+    [fallback, notice].filter(Boolean).join("\n"));
 }
 
 /** What the registry's turn-start services said for this turn, or "" when there are none or none answered. */
