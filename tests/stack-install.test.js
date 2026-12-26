@@ -12,6 +12,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { readStackRecord, stackProblems, stackRoot } from "../lib/stack-install.mjs";
+import { registryPairs } from "../lib/launcher-rerender.mjs";
+import { KEY, approvals, commsSpec, makeHost, manifestFor, runConnect, startService } from "./connect-fixture.mjs";
 
 const CHECK = fileURLToPath(new URL("../bin/aify-wrapper-check.mjs", import.meta.url));
 const WINDOWS = process.platform === "win32";
@@ -151,6 +153,57 @@ test("aify-wrapper-connect uses the aify-env the record names, and never guesses
   s.save("{");
   assert.match(connect(), /stack\.json is refused: it is not valid JSON/);
 });
+
+test("connect records the stack's Node for both servers and the development channel starts it", async (t) => {
+  const s = installed(t), host = makeHost();
+  const node = path.join(s.root, "stack copy", path.basename(process.execPath));
+  fs.mkdirSync(path.dirname(node));
+  fs.copyFileSync(process.execPath, node);
+  s.record.node = { version: process.versions.node, path: node, sha256: sha(fs.readFileSync(node)) };
+  s.save(s.record);
+  const env = { LOCALAPPDATA: s.dir, XDG_DATA_HOME: s.dir, PATH: [path.dirname(process.execPath), process.env.PATH].join(path.delimiter) };
+  const plugin = "claude-channel-plugin.mjs";
+  fs.writeFileSync(path.join(host.root, plugin), "// fixture plugin\n");
+  fs.writeFileSync(path.join(host.root, "claude-channel.js"), "process.stdout.write(process.execPath);\n");
+  const spec = commsSpec(host, {}, manifestFor(host, ["server.js", "claude-channel.js", plugin]));
+  spec.fixed.channel = { server: "aify-comms-channel", plugin: "aify-channel@aify-local" };
+  spec.artifacts[0].entries.push(plugin);
+  const service = await startService({ spec });
+  t.after(() => service.close());
+  const run = await runConnect(host, [spec.name, service.url, "--key-file", host.keyFile(KEY), ...approvals(spec)], { env });
+  assert.equal(run.status, 0, run.stderr);
+  const registry = host.registryBytes().toString();
+  const rows = JSON.parse(registry).services[spec.name].mcp;
+  assert.deepEqual(rows.map(row => row.command), Array(2).fill(node.split(path.sep).join("/")));
+  const { pairs } = registryPairs(registry, "claude-aify.sh.in", {}, spec.name);
+  const plan = pairs.find(p => p.startsWith("CLAUDE_CHANNEL_PLAN_B64=")).slice("CLAUDE_CHANNEL_PLAN_B64=".length);
+  const options = { cwd: host.home, encoding: "utf8", windowsHide: true, timeout: 15000,
+    env: { ...process.env, ...env, HOME: host.home, USERPROFILE: host.home, AIFY_CHANNEL_DECLARED_PLAN: plan, AIFY_CHANNEL_SERVICE: "" } };
+  const route = spawnSync(process.execPath, [fileURLToPath(new URL("../lib/channel-route-cli.mjs", import.meta.url))], options);
+  assert.equal(route.status, 0, route.stderr);
+  const lines = route.stdout.split(/\r?\n/);
+  assert.equal(lines[0], "dev", lines[1]);
+  const server = JSON.parse(Buffer.from(lines[5], "base64")).mcpServers[spec.fixed.channel.server];
+  const started = spawnSync(server.command, server.args, options);
+  assert.equal(started.status, 0, started.stderr);
+  assert.equal(fs.realpathSync(started.stdout), fs.realpathSync(node));
+});
+
+for (const fault of ["unreadable record", "missing Node"]) {
+  test(`connect refuses a stack with ${fault} before staging even with an explicit Env program`, async (t) => {
+    const s = installed(t), host = makeHost(), spec = commsSpec(host);
+    if (fault === "missing Node") fs.unlinkSync(s.record.node.path);
+    else s.save("{");
+    const service = await startService({ spec });
+    t.after(() => service.close());
+    const run = await runConnect(host, [spec.name, service.url, "--key-file", host.keyFile(KEY), ...approvals(spec)],
+      { env: { LOCALAPPDATA: s.dir, XDG_DATA_HOME: s.dir } });
+    assert.equal(run.status, 78, run.stderr);
+    assert.match(run.stderr, fault === "missing Node" ? /recorded Node.*missing/ : /stack\.json is refused/);
+    assert.deepEqual(host.calls(), []);
+    assert.equal(fs.existsSync(host.registry), false);
+  });
+}
 
 /** The check itself, on the throwaway stack and an empty launcher folder. */
 function check(s, ...extra) {

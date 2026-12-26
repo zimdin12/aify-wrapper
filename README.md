@@ -143,8 +143,11 @@ The entry is the published one with the spec's fields over it, so `secretsCreden
 other field the spec does not name survive. That includes a field an earlier spec's `fixed` set and this one does
 not: connect cannot tell it from one the service's own installer wrote, so it reports it ("published, not in this
 spec; not removed") and removes it only when asked, with `--drop <field>`. `--drop` takes only a field a spec's
-`fixed` can set and this spec does not, and is refused before anything is staged otherwise. Each MCP server is `{command: <the absolute node running connect>,
-args: [<the entry's absolute file>]}`, so nothing comes from a session's PATH or environment.
+`fixed` can set and this spec does not, and is refused before anything is staged otherwise.
+
+For each new stdio server, connect records the absolute path of the stack's Node and the absolute path of the
+entry file. Only when there is no `stack.json` does it record the Node running connect. A malformed record or a
+missing recorded Node stops the connect before publication. Reconnect a service to update its existing entries.
 
 An artifact is approved by the exact digest of its `{kind, source, sha256, entries}`: one listed in
 `lib/artifact-catalogue.json` (empty for now), or one passed as `--approve`. A refusal prints the digest it
