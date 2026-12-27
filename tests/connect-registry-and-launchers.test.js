@@ -222,7 +222,8 @@ test("AN ALIAS GOES WITH ITS LAUNCHER: re-rendered as a copy of it, or reported 
   assert.deepEqual(rows.map((row) => [row.name, row.state]), [["pi-aify", "re-rendered"], ["omp-aify", "re-rendered"]]);
   assert.deepEqual(fs.readFileSync(alias), fs.readFileSync(primary), "the alias is not a copy of its re-rendered launcher");
   assert.equal(bakedFingerprint(alias), now);
-  assert.deepEqual(fs.readdirSync(host.dest).sort(), ["omp-aify", "pi-aify"], "the copy left a staged file on PATH");
+  const expected = process.platform === "win32" ? ["omp-aify", "omp-aify.cmd", "pi-aify", "pi-aify.cmd"] : ["omp-aify", "pi-aify"];
+  assert.deepEqual(fs.readdirSync(host.dest).sort(), expected, "the copy left a staged file on PATH");
   // A launcher rendered from another template is left alone, and so is its alias.
   const [record] = fs.readdirSync(recordDirFor(host.registry));
   const file = path.join(recordDirFor(host.registry), record);
@@ -265,7 +266,7 @@ test("install.sh records each launcher beside the registry it was built against,
   assert.equal(run.status, 0, run.stderr);
   const records = fs.readdirSync(recordDirFor(host.registry)).map((name) => parseRecord(fs.readFileSync(path.join(recordDirFor(host.registry), name))));
   assert.deepEqual(records.map((r) => path.basename(r.target)), ["claude-aify"]);
-  assert.deepEqual(fs.readdirSync(host.dest), ["claude-aify"]);
+  assert.deepEqual(fs.readdirSync(host.dest).sort(), process.platform === "win32" ? ["claude-aify", "claude-aify.cmd"] : ["claude-aify"]);
 });
 
 test("GIT-BASH: a launcher rendered under an MSYS path records the native target, and re-renders from it", { skip: process.platform !== "win32" && "MSYS paths exist only under git-bash on Windows" }, () => {

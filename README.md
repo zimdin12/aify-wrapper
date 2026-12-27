@@ -33,6 +33,12 @@ probed; those remain launcher-time choices.
 
 Either writes into `~/.local/bin` (override with `--dest`). Run `./install.sh --help` for the rest.
 
+On Windows each installed launcher and alias has a `.cmd` beside it for cmd and PowerShell. It runs Git Bash
+by its full path. Reinstalling or re-rendering leaves an existing matching command untouched and refuses an
+unrelated file. `--render-only` still exports just the Bash launchers. An installer that calls `render.sh`
+directly uses `node lib/launcher-cmd.mjs check <absolute-launcher-path>` before rendering, `install` after a
+successful render and `remove` when removing the launcher. The helper manages only the `.cmd`.
+
 Use `./install.sh --client claude --no-own-service` to install Claude without an own service.
 Do not pass an endpoint, service or bridge options. The launcher adds opted-in registry tools without
 adding a service bridge, channel or service hooks of its own. Claude's user and project settings
@@ -176,8 +182,7 @@ report says why.
 `install.sh` records what each launcher was rendered from in `launchers/` beside the registry
 (`RENDER_RECORD_DIR`, which `render.sh` honours only when a caller sets it): the template's sha256, its name, the
 launcher's path, the launcher's own sha256, the native path of its aify-wrapper, and its pairs without those the
-registry decides. Nothing is added to the launcher directory,
-which is on PATH. aify-comms records normal installations too; its `--emit-wrappers`, and this installer's
+registry decides. No render record is added to the launcher directory, which is on PATH. aify-comms records normal installations too; its `--emit-wrappers`, and this installer's
 `--render-only`, do not. A launcher with no record, or one rendered from another template, is reported stale by connect and left alone,
 never re-rendered from guessed values.
 
