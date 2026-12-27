@@ -84,6 +84,7 @@ test("a destination holding only an alias (omp-aify, wrappers/aliases) recovers 
   // The launcher list is derived from the templates and the aliases file, not typed (lib/launcher-names.mjs).
   const dest = tmp();
   assert.equal(install(dest, ["--endpoint", KNOWN]).status, 0);
+  if (process.platform === "win32") fs.unlinkSync(path.join(dest, "claude-aify.cmd"));
   fs.renameSync(path.join(dest, "claude-aify"), path.join(dest, "omp-aify"));
   assert.deepEqual(fs.readdirSync(dest), ["omp-aify"], "CONTROL: no other launcher can answer");
   assert.equal(endpointInstalledAt(dest), KNOWN);
