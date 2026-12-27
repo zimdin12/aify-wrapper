@@ -37,7 +37,8 @@ On Windows each installed launcher and alias has a `.cmd` beside it for cmd and 
 by its full path. Reinstalling or re-rendering leaves an existing matching command untouched and refuses an
 unrelated file. `--render-only` still exports just the Bash launchers. An installer that calls `render.sh`
 directly uses `node lib/launcher-cmd.mjs check <absolute-launcher-path>` before rendering, `install` after a
-successful render and `remove` when removing the launcher. The helper manages only the `.cmd`.
+successful render and `remove` when removing the launcher. `check` prints each launcher whose `.cmd` has to be
+written, so without output `install` can be skipped. The helper manages only the `.cmd`.
 
 Use `./install.sh --client claude --no-own-service` to install Claude without an own service.
 Do not pass an endpoint, service or bridge options. The launcher adds opted-in registry tools without

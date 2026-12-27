@@ -379,20 +379,21 @@ fi
 
 # Check the whole install before replacing a launcher. --render-only is a Bash template export, not an install.
 _cmd_targets=()
+_cmd_missing=""
 if [ -z "$RENDER_ONLY" ] && command -v cygpath >/dev/null 2>&1; then
   _cmd_helper="$(node_path "$HERE/lib/launcher-cmd.mjs")"
   _cmd_dir="$(cygpath -am -- "$DEST")"
   for _client in "${CLIENTS[@]}"; do
     for _name in $(names_for_client "$_client"); do _cmd_targets+=("$_cmd_dir/$_name"); done
   done
-  node "$_cmd_helper" check "${_cmd_targets[@]}" || exit "$EXIT_CONFIG"
+  _cmd_missing="$(node "$_cmd_helper" check "${_cmd_targets[@]}")" || exit "$EXIT_CONFIG"
 fi
 
 aify_registry_render_pairs
 for _client in "${CLIENTS[@]}"; do
   install_one "$_client"
 done
-if [ "${#_cmd_targets[@]}" -gt 0 ]; then
+if [ -n "$_cmd_missing" ]; then
   node "$_cmd_helper" install "${_cmd_targets[@]}" || exit "$EXIT_CONFIG"
 fi
 

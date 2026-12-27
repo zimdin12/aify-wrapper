@@ -82,6 +82,9 @@ test("an earlier Comms command survives install and rerender untouched, then its
   assert.equal(p.update()[0].state, "re-rendered");
   const after = fs.statSync(p.shim);
   assert.deepEqual([after.ino, after.mtimeMs, fs.readFileSync(p.shim, "utf8")], [before.ino, before.mtimeMs, old]);
+  const pending = p.run(process.execPath, [helper, "check", p.launcher]);
+  ok(pending);
+  assert.equal(pending.stdout, "", "a matching command needs no second Node start");
   ok(p.run(process.execPath, [helper, "remove", p.launcher]));
   assert.equal(fs.existsSync(p.shim), false);
   launcherCmd("remove", p.launcher, p.env);
@@ -93,7 +96,9 @@ test("a running command from Comms v0.7.7 keeps its Bash line and returns the ch
   const current = oldCommand(bash), prefix = current.slice(0, current.indexOf('set "AIFY_EXIT='));
   const legacy = prefix + "endlocal\r\n";
   fs.writeFileSync(p.shim, legacy);
-  ok(p.run(process.execPath, [helper, "check", p.launcher]));
+  const pending = p.run(process.execPath, [helper, "check", p.launcher]);
+  ok(pending);
+  assert.equal(pending.stdout.trim(), p.launcher, "the preflight names what the install has to write");
   assert.equal(fs.readFileSync(p.shim, "utf8"), legacy, "preflight does not write");
   // The batch reader is waiting at the end of the launcher line when this child upgrades its command.
   fs.writeFileSync(p.launcher, '#!/bin/bash\nnode "$HELPER" install "$LAUNCHER" || exit 99\nexit 37\n');
