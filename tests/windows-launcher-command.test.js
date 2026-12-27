@@ -88,6 +88,29 @@ test("an earlier Comms command survives install and rerender untouched, then its
   assert.ok(fs.existsSync(p.launcher), "the helper only owns the .cmd");
 });
 
+test("a running command from Comms v0.7.7 keeps its Bash line and returns the child's exit after upgrade", windows, t => {
+  const p = profile(t), bash = path.join(p.env.PATH.split(";").at(-1), "bash.exe");
+  const current = oldCommand(bash), prefix = current.slice(0, current.indexOf('set "AIFY_EXIT='));
+  const legacy = prefix + "endlocal\r\n";
+  fs.writeFileSync(p.shim, legacy);
+  ok(p.run(process.execPath, [helper, "check", p.launcher]));
+  assert.equal(fs.readFileSync(p.shim, "utf8"), legacy, "preflight does not write");
+  // The batch reader is waiting at the end of the launcher line when this child upgrades its command.
+  fs.writeFileSync(p.launcher, '#!/bin/bash\nnode "$HELPER" install "$LAUNCHER" || exit 99\nexit 37\n');
+  const run = p.run(path.join(process.env.SystemRoot, "System32", "cmd.exe"), ["/d", "/c", "claude-aify"],
+    { env: withPath({ ...p.env, HELPER: forward(helper), LAUNCHER: forward(p.launcher) }, [p.dest, p.env.PATH].join(";")) });
+  assert.equal(run.status, 37, run.stderr);
+  assert.equal(fs.readFileSync(p.shim, "utf8"), current, "only the exit lines change");
+});
+
+test("the old Hermes PowerShell shim is named and left alone", windows, t => {
+  const p = profile(t), file = path.join(p.dest, "hermes-aify");
+  const old = '@echo off\r\nsetlocal\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0hermes-aify.ps1" %*\r\nset "AIFY_EXIT=%ERRORLEVEL%"\r\nendlocal & exit /b %AIFY_EXIT%\r\n';
+  fs.writeFileSync(file + ".cmd", old);
+  assert.throws(() => launcherCmd("check", file, p.env), /older Comms PowerShell/);
+  assert.equal(fs.readFileSync(file + ".cmd", "utf8"), old);
+});
+
 test("installation and removal refuse a foreign .cmd without touching either file", windows, t => {
   const p = profile(t);
   fs.writeFileSync(p.shim, "@echo unrelated\r\n");
