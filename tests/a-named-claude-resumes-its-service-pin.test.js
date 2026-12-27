@@ -1,6 +1,7 @@
 // Wrapper-half contract tests: the service-owned helper is deliberately a stub, NOT service/API qualification.
 // Unlike argv-only producer tests, these inspect the actual native runtime reached by a rendered launcher.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,8 +55,42 @@ for (const args of [["--resume", KNOWN], ["-r", KNOWN], [`--resume=${KNOWN}`], [
   const result = run(args); useful(result); assert.equal(result.asked.some(row => row.kind === "pin"), false);
 });
 
-test("an invalid explicit handle's fresh fallback is never replaced with a service pin", () => {
-  const result = run(["--resume", MISSING]); fresh(result); assert.deepEqual(result.asked, []);
+test("an unknown explicit resume leaves the agent record untouched and never looks up a replacement", () => {
+  const saved = JSON.stringify({ sessionId: KNOWN });
+  for (const args of [["--resume", MISSING], [`--resume=${MISSING}`], ["-r", MISSING], [`-r=${MISSING}`]]) {
+    const result = run(args, { files: { "<home>/.aify/sessions/test-agent/handle.json": { text: saved, privateSession: true } } });
+    assert.equal(result.run.status, 78, result.run.stderr);
+    assert.match(result.run.stderr, /claude --resume.*list/i);
+    assert.ok(result.run.stderr.includes(MISSING));
+    assert.deepEqual(result.started, {});
+    assert.deepEqual(result.asked, []);
+    assert.deepEqual(result.sessionFiles, { "test-agent/handle.json": saved });
+  }
+});
+
+function context(result, source) {
+  const fired = spawnSync(process.execPath, [path.join(ROOT, "bin/aify-turn-start.mjs")], {
+    input: JSON.stringify({ hook_event_name: "SessionStart", source, session_id: KNOWN }), encoding: "utf8", windowsHide: true,
+    env: { ...process.env, ...result.started, AIFY_SERVICE_REGISTRY: path.join(result.home, "absent.json") },
+  });
+  assert.equal(fired.status, 0, fired.stderr);
+  return JSON.parse(fired.stdout || "{}");
+}
+
+test("a missing saved transcript is explained to the user and in the first context, not after compaction", () => {
+  const managed = { AIFY_AGENT_ID: "test-agent", AIFY_SESSION_MODE: "managed", AIFY_MANAGED_VIA_WRAPPER: "1", AIFY_SESSION_HANDLE: MISSING };
+  for (const result of [run([], { env: { STUB_PIN_REPLY: `found\t${MISSING}\n` } }),
+    run([], { env: { CLAUDE_SESSION_ID: MISSING } }), run(["--resume", MISSING], { env: managed })]) {
+    fresh(result);
+    assert.match(result.run.stderr, /fresh/);
+    const first = context(result, "startup");
+    assert.match(first.systemMessage ?? "", /transcript.*fresh/i);
+    assert.equal(first.hookSpecificOutput.additionalContext, first.systemMessage);
+    assert.equal(context(result, "compact").systemMessage, undefined);
+  }
+  const ordinary = run([], { env: { STUB_PIN_REPLY: "none\n", AIFY_CLAUDE_MISSING_TRANSCRIPT: "1" } });
+  fresh(ordinary);
+  assert.equal(context(ordinary, "startup").systemMessage, undefined);
 });
 
 test("--new-session clears ambient conversation and never reaches native argv", () => {

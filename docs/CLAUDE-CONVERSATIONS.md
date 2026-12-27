@@ -7,8 +7,11 @@ agent. Existing lease admission remains independent; an admission refusal still 
 ## Precedence
 
 - An explicit native conversation selector vetoes the default, including resume/-r, session-id,
-  continue/-c and fork forms. Existing validation/forwarding behavior remains in force. An invalid
-  explicit handle's fresh fallback is not replaced by a different service pin.
+  continue/-c and fork forms. If a typed `--resume <id>` or `-r <id>` has no local transcript, the launcher
+  exits 78 before claiming the pane or starting the runtime. `claude --resume` lists available sessions.
+  A managed launch supplies a saved handle in both its arguments and its matching managed environment.
+  If that transcript, an inherited transcript or a service pin's transcript is missing, the launcher may start
+  fresh. It warns on stderr and in the first SessionStart context, not on later compactions.
 - A nonempty conversation choice surviving inherited-session hygiene also vetoes the default.
 - `--new-session` explicitly requests fresh: it clears ambient conversation fields, skips pin lookup
   and is consumed before native execution. Combined with a native selector it refuses with 78 before
