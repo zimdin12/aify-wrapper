@@ -497,7 +497,7 @@ if [ "${EUID:-}" = 0 ] && [ "$CLAUDE_AUTO" = true ]; then
   export IS_SANDBOX=1
 fi
 
-if [ -r "$AIFY_HERDR_LAUNCH_SH" ]; then aify_herdr_claim_pane; fi
+unset AIFY_CLAUDE_MISSING_TRANSCRIPT
 # Only the actual launch resolves an operator pin; the helper owns policy and the service bridge owns auth.
 CLAUDE_PIN_SELECTED=false
 if [ "$CLAUDE_NEW_SESSION" = true ]; then CLAUDE_RESUME_ID=""; unset CLAUDE_SESSION_ID AIFY_SESSION_HANDLE; fi
@@ -511,45 +511,45 @@ if [ -n "${_aify_fork_source+x}" ]; then
 fi
 if [ -n "$AIFY_OWN_SERVICE" ] && [ "$CLAUDE_AIFY_AGENT_FROM_ARG" = true ] && [ "$CLAUDE_AIFY_SHARED" != true ]; then
   if [ -f "$_claude_session_reader" ]; then
-    _claude_pin="$(node "$_claude_session_reader" select "$AIFY_BRIDGE_DIR_FWD" "$HARNESS_ENDPOINT" "$CLAUDE_AIFY_AGENT_ID" "$CLAUDE_AIFY_AGENT_FROM_ARG" "$CLAUDE_SESSION_SELECTOR" "$CLAUDE_NEW_SESSION" "$CLAUDE_AIFY_SHARED" "${CLAUDE_RESUME_ID:-}")" || _claude_pin=""
+    _claude_pin="$(node "$_claude_session_reader" select "$AIFY_BRIDGE_DIR_FWD" "$HARNESS_ENDPOINT" "$CLAUDE_AIFY_AGENT_ID" "$CLAUDE_AIFY_AGENT_FROM_ARG" "$CLAUDE_SESSION_SELECTOR" "$CLAUDE_NEW_SESSION" "$CLAUDE_AIFY_SHARED" "${CLAUDE_RESUME_ID:-}")" || {
+      if [ "$?" = 3 ]; then export AIFY_CLAUDE_MISSING_TRANSCRIPT=1; fi
+      _claude_pin=""
+    }
     if [ -n "$_claude_pin" ]; then CLAUDE_RESUME_ID="$_claude_pin"; CLAUDE_PIN_SELECTED=true; fi
   elif [ "$CLAUDE_NEW_SESSION" = false ] && [ "$CLAUDE_SESSION_SELECTOR" = false ] && [ -z "${CLAUDE_RESUME_ID:-}" ]; then
     echo "[claude-aify] the optional session-default helper is unavailable; continuing with a fresh session." >&2
   fi
 fi
 
-# Plan 6 B4 (2026-05-26): validate CLAUDE_SESSION_ID against the on-disk
-# transcript. Claude stores transcripts at
-# ~/.claude/projects/<encoded-cwd>/<session-id>.jsonl; if the operator's
-# shell has a stale CLAUDE_SESSION_ID from a prior session that's been
-# GC'd (or from a different cwd), the inner aify-comms MCP bridge would
-# register with that stale id and dispatch would fail with "session not
-# found" until the next heartbeat cycle (Plan 6 A1) corrected it.
-#
-# We don't try to reconstruct the encoded-cwd from bash — Windows-native
-# Claude encodes "C:\Docker\foo" while git-bash sees "/c/Docker/foo", and
-# matching either reliably is brittle. Instead: scan
-# ~/.claude/projects/*/ for ANY <id>.jsonl. If none exists the env value
-# is stale; unset so claude creates a fresh session and the bridge's
-# discover picks it up.
+# The native profile may differ from Git Bash's HOME. The reader reports the directory it actually searched.
 validate_claude_session_id() {
-  local id="$1"
-  [ -z "$id" ] && return 1
-  if [ -f "$_claude_session_reader" ]; then node "$_claude_session_reader" exists "$id" </dev/null >/dev/null 2>&1; return $?; fi
-  # An older partial helper directory retains its legacy validation, never an automatic pin.
+  local id="$1" hit
+  if [ -f "$_claude_session_reader" ]; then node "$_claude_session_reader" exists "$id" </dev/null 2>/dev/null; return $?; fi
   local root="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
-  [ -d "$root" ] || return 1
-  # Cheap glob: any project dir containing <id>.jsonl.
-  local hit
-  hit="$(find "$root" -maxdepth 2 -type f -name "${id}.jsonl" 2>/dev/null | head -1)"
-  [ -n "$hit" ]
+  if [[ "$id" != *[/\\]* ]]; then
+    for hit in "$root"/*/"$id.jsonl"; do [ -f "$hit" ] && [ ! -L "$hit" ] && return 0; done
+  fi
+  printf '%s' "$root"
+  return 1
 }
 
-if [ -z "${_aify_forked:-}" ] && [ -n "${CLAUDE_RESUME_ID:-}" ] && ! validate_claude_session_id "$CLAUDE_RESUME_ID"; then
-  echo "[claude-aify] CLAUDE_SESSION_ID '$CLAUDE_RESUME_ID' has no transcript in the selected Claude profile; clearing (claude will create a fresh session)" >&2
-  unset CLAUDE_RESUME_ID
-  unset CLAUDE_SESSION_ID AIFY_SESSION_HANDLE
+# A managed restart supplies its saved handle in argv too. A mode flag alone is not that binding.
+managed_saved_resume() {
+  [[ -n "$CLAUDE_AIFY_AGENT_ID" && "${AIFY_AGENT_ID:-}" = "$CLAUDE_AIFY_AGENT_ID" &&
+     "${AIFY_SESSION_MODE:-}" = managed && "${AIFY_MANAGED_VIA_WRAPPER:-}" = 1 &&
+     "${AIFY_SESSION_HANDLE:-}" = "$CLAUDE_RESUME_ID" ]]
+}
+if [ -z "${_aify_forked:-}" ] && [ -n "${CLAUDE_RESUME_ID:-}" ] && ! _searched="$(validate_claude_session_id "$CLAUDE_RESUME_ID")"; then
+  if [ "$CLAUDE_RESUME_FROM_ARG" = true ] && [ "$CLAUDE_RESUME_FLAG" != --session-id ] && ! managed_saved_resume; then
+    printf "[claude-aify] Cannot resume '%s': no transcript found under %s. Run 'claude --resume' to list sessions.\n" \
+      "$CLAUDE_RESUME_ID" "${_searched:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects}" >&2
+    exit "$HARNESS_EXIT_CONFIG"
+  fi
+  echo "[claude-aify] CLAUDE_SESSION_ID '$CLAUDE_RESUME_ID' has no transcript in the selected Claude profile; starting a fresh session." >&2
+  export AIFY_CLAUDE_MISSING_TRANSCRIPT=1
+  unset CLAUDE_RESUME_ID CLAUDE_SESSION_ID AIFY_SESSION_HANDLE
 fi
+if [ -r "$AIFY_HERDR_LAUNCH_SH" ]; then aify_herdr_claim_pane; fi
 if [ -n "${CLAUDE_RESUME_ID:-}" ]; then
   export CLAUDE_SESSION_ID="$CLAUDE_RESUME_ID"
   if [ "$CLAUDE_RESUME_FROM_ARG" = true ] || [ "$CLAUDE_PIN_SELECTED" = true ]; then
